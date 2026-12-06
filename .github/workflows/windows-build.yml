@@ -181,22 +181,86 @@ jobs:
         working-directory: OpenPiano
         shell: pwsh
         run: |
-          $programFilesX86 = [System.Environment]::GetFolderPath("ProgramFilesX86")
-          $searchRoot = Join-Path $programFilesX86 "Inno Setup *"
-          $compiler = Get-ChildItem -Path $searchRoot -Filter "ISCC.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($null -eq $compiler) {
-            throw "Inno Setup compiler was not found under $programFilesX86."
+          $candidateRoots = [System.Collections.Generic.List[string]]::new()
+          foreach ($root in @(
+            $env:ProgramFiles,
+            [System.Environment]::GetFolderPath("ProgramFilesX86"),
+            (Join-Path $env:ProgramData "chocolatey/lib/innosetup"),
+            (Join-Path $env:ProgramData "chocolatey/lib/innosetup/tools")
+          )) {
+            if (-not [string]::IsNullOrWhiteSpace($root) -and
+                (Test-Path -LiteralPath $root) -and
+                -not $candidateRoots.Contains($root)) {
+              $candidateRoots.Add($root)
+            }
           }
+
+          # Chocolatey and the Inno Setup installer can use different install
+          # roots on hosted Windows images. Prefer PATH, then common roots,
+          # then the registered installation directory.
+          $isccPath = $null
+          $command = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+          if ($null -ne $command) {
+            $isccPath = $command.Source
+          }
+
+          if (-not $isccPath) {
+            foreach ($key in @(
+              "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1",
+              "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1",
+              "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
+            )) {
+              try {
+                $registered = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
+                $location = [string]$registered.InstallLocation
+                if (-not [string]::IsNullOrWhiteSpace($location) -and
+                    (Test-Path -LiteralPath $location) -and
+                    -not $candidateRoots.Contains($location)) {
+                  $candidateRoots.Add($location)
+                }
+              }
+              catch {
+                # The uninstall entry may not exist in every registry view.
+              }
+            }
+
+            foreach ($root in $candidateRoots) {
+              $direct = Join-Path $root "ISCC.exe"
+              if (Test-Path -LiteralPath $direct -PathType Leaf) {
+                $isccPath = $direct
+                break
+              }
+
+              $found = Get-ChildItem -LiteralPath $root -Filter "ISCC.exe" -File -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+              if ($null -ne $found) {
+                $isccPath = $found.FullName
+                break
+              }
+            }
+          }
+
+          if (-not $isccPath) {
+            throw "Inno Setup compiler ISCC.exe was not found. Checked: $($candidateRoots -join '; ')"
+          }
+
+          Write-Host "Using Inno Setup compiler: $isccPath"
           $config = Get-Content "openpiano/core/config.py" -Raw
           $versionMatch = [regex]::Match($config, 'APP_VERSION\s*=\s*"([^"]+)"')
           if (-not $versionMatch.Success) {
             throw "APP_VERSION was not found in openpiano/core/config.py."
           }
           $appVersion = $versionMatch.Groups[1].Value
-          & $compiler.FullName "/DAppVersion=$appVersion" "installer.iss"
+          & $isccPath "/DAppVersion=$appVersion" "installer.iss"
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed with exit code $LASTEXITCODE"
           }
+
+          $installer = Join-Path (Get-Location) "release/OpenPianoWaterfallSetup.exe"
+          if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw "Inno Setup exited successfully but did not create $installer"
+          }
+          Write-Host "Installer created: $installer ($((Get-Item $installer).Length) bytes)"
 
       - name: Upload Windows build artifacts
         if: steps.soundfonts.outputs.available == 'true'
