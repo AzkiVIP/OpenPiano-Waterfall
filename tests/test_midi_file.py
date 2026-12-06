@@ -83,6 +83,27 @@ class MidiFileParserTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Type 2"):
             load_midi_file(self._save(midi))
 
+    def test_overlapping_same_pitch_notes_keep_distinct_ids(self) -> None:
+        midi = mido.MidiFile(type=0, ticks_per_beat=480)
+        track = mido.MidiTrack()
+        midi.tracks.append(track)
+        track.extend([
+            mido.Message("note_on", note=60, velocity=80, time=0),
+            mido.Message("note_on", note=60, velocity=105, time=240),
+            mido.Message("note_off", note=60, velocity=0, time=240),
+            mido.Message("note_off", note=60, velocity=0, time=240),
+            mido.MetaMessage("end_of_track", time=0),
+        ])
+
+        result = load_midi_file(self._save(midi))
+        self.assertEqual(len(result.notes), 2)
+        self.assertNotEqual(result.notes[0].event_id, result.notes[1].event_id)
+        self.assertEqual([item.velocity for item in result.notes], [80, 105])
+        self.assertAlmostEqual(result.notes[0].start, 0.0)
+        self.assertAlmostEqual(result.notes[0].end, 0.5)
+        self.assertAlmostEqual(result.notes[1].start, 0.25)
+        self.assertAlmostEqual(result.notes[1].end, 0.75)
+
     def test_file_extension_is_validated(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "not-midi.txt"
