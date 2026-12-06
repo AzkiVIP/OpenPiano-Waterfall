@@ -7,7 +7,7 @@ import sys
 import threading
 from pathlib import Path
 
-from openpiano.core.runtime_paths import executable_dir, project_root
+from openpiano.core.runtime_paths import executable_dir, frozen_bundle_dir, project_root
 
 _fluidsynth_module: object | None = None
 _fluidsynth_error: Exception | None = None
@@ -18,6 +18,9 @@ _initialization_lock = threading.RLock()
 def candidate_dll_dirs() -> list[Path]:
     candidates: list[Path] = []
     root = project_root()
+    bundle_dir = frozen_bundle_dir()
+    if bundle_dir is not None:
+        candidates.extend([bundle_dir / "fluidsynth", bundle_dir])
     if getattr(sys, "frozen", False):
         exe_dir = executable_dir()
         candidates.extend([exe_dir / "fluidsynth", exe_dir])
