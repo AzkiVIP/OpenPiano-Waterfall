@@ -1,12 +1,11 @@
 # SoundFont assets for Windows builds
 
-Place only SoundFont files that you are allowed to redistribute in this folder:
+The Windows workflow includes a small default acoustic-grand piano SoundFont. If this folder contains no SF2 or SF3 file, the workflow downloads a pinned copy of DEFAULT.sf3 from the source repository documented in ATTRIBUTION.md, then verifies both its byte size and Git blob ID before packaging.
 
-- `DEFAULT.sf3` or another compatible `.sf3`
-- `GRAND PIANO.sf3` or another compatible `.sf2` / `.sf3`
+This default is a lightweight derived SF3 based on Salamander Grand Piano V3. Its published provenance describes 30 mono samples from one of the original instrument's 16 velocity layers. It keeps package size small, but it is not the full multi-velocity Salamander library.
 
-The Windows packaging workflow includes every `.sf2` and `.sf3` file in this folder in the PyInstaller bundle. It intentionally skips packaging when this folder contains no SoundFont assets, rather than producing an application that appears to build successfully but has no bundled instrument.
+You may place other SoundFonts here when their license permits redistribution. When at least one SF2 or SF3 file is already present, the workflow uses those files and does not download the fallback. The workflow also loads a SoundFont through the app's FluidSynth engine before building the Windows package.
 
-The upstream OpenPiano source repository excludes its SoundFont binaries from Git. This fork does not silently copy or redistribute those files. Check the license and redistribution terms of each SoundFont before adding it here. Do not place the optional 400 MB Steinway D-274 file here unless you have permission to redistribute it.
+Do not add the optional 400 MB Steinway D-274 file unless you have permission to redistribute it.
 
-Users can also place their own compatible SoundFonts under `%LOCALAPPDATA%\\OpenPiano\\soundfonts`.
+Users can also place their own compatible SoundFonts under %LOCALAPPDATA%\\OpenPiano\\soundfonts.

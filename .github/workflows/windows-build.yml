@@ -69,6 +69,34 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m unittest discover -s tests -v
 
+      - name: Fetch pinned default SoundFont
+        shell: pwsh
+        run: |
+          $folder = "OpenPiano/soundfonts"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          $assets = @(Get-ChildItem -Path $folder -File | Where-Object {
+            $_.Extension -in @(".sf2", ".sf3")
+          })
+
+          if ($assets.Count -eq 0) {
+            $destination = Join-Path $folder "DEFAULT.sf3"
+            $url = "https://raw.githubusercontent.com/ThomasKiljanczykDev/OpenPiano/7034e59b6c6720401faa7a237b062e4ec76c5666/android/core/audio/src/main/assets/piano.sf3"
+            Invoke-WebRequest -Uri $url -OutFile $destination
+
+            $size = (Get-Item $destination).Length
+            $gitBlob = (git hash-object -- $destination).Trim()
+            if ($LASTEXITCODE -ne 0 -or $size -ne 2474000 -or $gitBlob -ne "764205de087b1a7cf2f77fbe334d771534efaad4") {
+              Remove-Item -Force -ErrorAction SilentlyContinue $destination
+              throw "The pinned default SoundFont failed its size or Git blob integrity check."
+            }
+
+            Write-Host "Fetched and verified the CC BY 3.0 default piano SoundFont ($size bytes)."
+            Add-Content $env:GITHUB_STEP_SUMMARY "Downloaded the pinned, attributed CC BY 3.0 default piano SoundFont ($size bytes)."
+          }
+          else {
+            Write-Host "Using $($assets.Count) SoundFont asset(s) already present in OpenPiano/soundfonts/."
+          }
+
       - name: Check bundled SoundFont assets
         id: soundfonts
         shell: pwsh
@@ -95,6 +123,10 @@ jobs:
               Add-Content $env:GITHUB_STEP_SUMMARY "- $($asset.Name) ($($asset.Length) bytes)"
             }
           }
+
+      - name: Verify SoundFont loads in FluidSynth
+        if: steps.soundfonts.outputs.available == 'true'
+        run: python tests/smoke_bundled_soundfont.py
 
       - name: Build native audio helper
         if: steps.soundfonts.outputs.available == 'true'

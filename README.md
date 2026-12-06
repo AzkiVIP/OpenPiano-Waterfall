@@ -39,15 +39,9 @@ py OpenPiano.py
 
 ## Build the Windows executable
 
-The repository includes a PyInstaller recipe and an Inno Setup installer script. The Windows GitHub Actions workflow runs the MIDI parser tests and builds the executable when redistributable SoundFont assets are present.
+The repository includes a PyInstaller recipe and an Inno Setup installer script. The Windows GitHub Actions workflow fetches a pinned, lightweight CC BY 3.0 acoustic-grand SF3 when no SoundFont is supplied, verifies its integrity, and checks that the bundled FluidSynth engine can load and play it before packaging. See OpenPiano/soundfonts/README.md and OpenPiano/soundfonts/ATTRIBUTION.md.
 
-Before packaging, place at least one compatible, legally redistributable `.sf2` or `.sf3` file in:
-
-```
-OpenPiano/soundfonts/
-```
-
-The upstream source repository excludes its SoundFont binaries from Git. This fork does not redistribute those assets without verified permission. Read [OpenPiano/soundfonts/README.md](OpenPiano/soundfonts/README.md) before adding sound files. The packaging workflow deliberately skips the release build if no SoundFont is available; it will not publish a misleading, silent application.
+You can also put your own compatible SF2 or SF3 files in OpenPiano/soundfonts/ when their licenses allow redistribution. When the folder already contains a SoundFont, the workflow uses your supplied asset instead of downloading the default.
 
 After the assets are added, the workflow creates:
 
