@@ -1,0 +1,14 @@
+{
+  "version": "2.1.1",
+  "released": "2026-12-06",
+  "url": "https://github.com/AzkiVIP/OpenPiano-Waterfall/releases/tag/v2.1.1",
+  "url-update": "https://github.com/AzkiVIP/OpenPiano-Waterfall/releases/download/v2.1.1/OpenPiano-Waterfall.exe",
+  "setup-sha256": "013ab72fc86d4dcc9543013719a421ec2d2bc1379bbc3ccd5ff8bdc9f126f8f6",
+  "setup-size": 124307097,
+  "channel": "stable",
+  "minimum_supported_version": "2.1.1",
+  "notes": [
+    "Portable Windows build with MIDI waterfall playback and practice mode.",
+    "In-app updates download the verified executable, close OpenPiano, and replace the portable EXE."
+  ]
+}
