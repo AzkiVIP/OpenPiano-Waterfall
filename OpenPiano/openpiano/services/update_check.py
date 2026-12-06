@@ -106,6 +106,7 @@ class UpdateCheckService:
             minimum_supported_version=normalize_version(str(payload.get("minimum_supported_version") or "1.0.0")) or "1.0.0",
             requires_manual_update=bool(payload.get("requires_manual_update", False)),
             setup_managed_install=bool(payload.get("setup_managed_install", False)),
+            portable_executable_update=bool(payload.get("portable_executable_update", False)),
         )
         return self.prepare_update(
             check_data,

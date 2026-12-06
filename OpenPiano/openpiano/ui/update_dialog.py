@@ -201,13 +201,17 @@ QProgressBar::chunk {{ background: {palette['success']}; border-radius: {round(5
         self.apply_appearance()
         self.primary_button.setFocus(Qt.FocusReason.OtherFocusReason)
 
-    def available(self, version, details, supported):
+    def available(self, version, details, supported, portable=False):
         self._configure("available", "Update available", f"Installed: v{APP_VERSION}   |   Available: v{version}")
         self.available_notes.setText(details.strip())
         self.available_notes.setVisible(bool(details.strip()))
         self.manual_button.show()
         self.primary_button.setText("Update now" if supported else "Open release page")
-        self.manual_button.setText("Download installer manually" if supported else "Download portable EXE")
+        self.manual_button.setText(
+            "Download portable EXE" if portable else
+            "Download installer manually" if supported else
+            "Download portable EXE"
+        )
         self.cancel_button.setText("Not now")
         self._supported = supported
         self._fit_content()
@@ -236,17 +240,27 @@ QProgressBar::chunk {{ background: {palette['success']}; border-radius: {round(5
     def _refresh_gate(self):
         reason = str(self._gate() or "") if self._gate is not None else ""
         self.primary_button.setEnabled(not reason)
-        detail = f"{PRODUCT} will close during installation. A separate installer window will show the progress."
+        detail = (
+            f"{PRODUCT} will close briefly while its executable is replaced."
+            if getattr(self, "_portable_update", False) else
+            f"{PRODUCT} will close during installation. A separate installer window will show the progress."
+        )
         if getattr(self, "_requires_elevation", False):
             detail += " Windows may ask for permission to install the update."
         self.detail.setText(reason or detail)
         return not reason
 
-    def ready(self, version, restart=True, elevation=False):
-        self._configure("ready", f"Ready to install v{version}", f"{PRODUCT} will close during installation.")
+    def ready(self, version, restart=True, elevation=False, portable=False):
+        self._portable_update = bool(portable)
+        detail = (
+            f"{PRODUCT} will close briefly while its executable is replaced."
+            if self._portable_update else
+            f"{PRODUCT} will close during installation."
+        )
+        self._configure("ready", f"Ready to apply v{version}" if self._portable_update else f"Ready to install v{version}", detail)
         self.restart_checkbox.setChecked(restart)
         self.restart_checkbox.show()
-        self.primary_button.setText("Install update")
+        self.primary_button.setText("Apply update" if self._portable_update else "Install update")
         self.cancel_button.setText("Cancel")
         self._requires_elevation = elevation
         self._gate = getattr(self.parentWidget(), "_update_install_gate", None)
@@ -255,7 +269,12 @@ QProgressBar::chunk {{ background: {palette['success']}; border-radius: {round(5
         self._fit_content()
 
     def closing(self):
-        self._configure("closing", f"{PRODUCT} is updating...", "The installer will show installation progress when the application has closed.")
+        detail = (
+            "Closing the application and replacing its executable..."
+            if getattr(self, "_portable_update", False) else
+            "The installer will show installation progress when the application has closed."
+        )
+        self._configure("closing", f"{PRODUCT} is updating...", detail)
         self._cancel_enabled = False
         self.cancel_button.hide()
         self.primary_button.hide()
@@ -285,18 +304,18 @@ def get_update_dialog(parent) -> UpdateDialog:
     return dialog
 
 
-def ask_update_install_preference(parent, *, latest_version, details_text="", install_supported=True):
+def ask_update_install_preference(parent, *, latest_version, details_text="", install_supported=True, portable_update=False):
     dialog = get_update_dialog(parent)
     if dialog.isVisible() and dialog.state == "complete":
         return False, False
-    dialog.available(latest_version, details_text, install_supported)
+    dialog.available(latest_version, details_text, install_supported, portable=portable_update)
     dialog.exec()
     return dialog.choice in {"download", "manual"}, dialog.choice == "download" and bool(install_supported)
 
 
-def ask_update_handoff(parent, *, version, default_restart=True, requires_elevation=False):
+def ask_update_handoff(parent, *, version, default_restart=True, requires_elevation=False, portable=False):
     dialog = get_update_dialog(parent)
-    dialog.ready(version, default_restart, requires_elevation)
+    dialog.ready(version, default_restart, requires_elevation, portable=portable)
     dialog.exec()
     accepted = dialog.choice == "install"
     if accepted:

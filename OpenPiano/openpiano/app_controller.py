@@ -3065,6 +3065,7 @@ class PianoAppController(QObject):
                         "version": str(getattr(prepared_update, "latest_version", "") or payload.get("latest") or ""),
                         "url": str(payload.get("url") or OFFICIAL_WEBSITE_URL),
                         "requires_elevation": bool(getattr(prepared_update, "requires_elevation", False)),
+                        "portable_executable": bool(getattr(prepared_update, "portable_executable", False)),
                     }
                 )
             except RuntimeError:
@@ -3094,6 +3095,7 @@ class PianoAppController(QObject):
                     "version": str(version or ""),
                     "url": str(payload.get("url") or OFFICIAL_WEBSITE_URL),
                     "restart_after_update": bool(self._update_handoff_restart),
+                    "portable_executable": bool(getattr(prepared_update, "portable_executable", False)),
                 }
         except InterruptedError:
             if prepared_update is not None:
@@ -3134,6 +3136,7 @@ class PianoAppController(QObject):
             version=version,
             default_restart=True,
             requires_elevation=requires_elevation,
+            portable=bool(payload.get("portable_executable", False)),
         )
         self._update_handoff_continue = bool(continue_update)
         self._update_handoff_restart = bool(restart_after)
@@ -3174,6 +3177,7 @@ class PianoAppController(QObject):
                 latest_version=latest,
                 details_text=update_notes_text(result),
                 install_supported=install_supported,
+                portable_update=bool(result.get("portable_executable_update", False)),
             )
             if proceed:
                 if install_supported and auto_install:
@@ -3206,7 +3210,14 @@ class PianoAppController(QObject):
             return
         if status == "ready":
             version = str(payload.get("version") or "")
-            if bool(payload.get("restart_after_update", True)):
+            if bool(payload.get("portable_executable", False)):
+                detail = (
+                    f"Applying portable update v{version or 'latest'} and restarting OpenPiano..."
+                    if bool(payload.get("restart_after_update", True)) else
+                    f"Applying portable update v{version or 'latest'}..."
+                )
+                self.window.set_update_progress(100, detail)
+            elif bool(payload.get("restart_after_update", True)):
                 self.window.set_update_progress(
                     100,
                     f"Handing off to installer for v{version or 'latest'} (app will restart after update).",

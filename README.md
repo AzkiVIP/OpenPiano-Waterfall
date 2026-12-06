@@ -15,7 +15,8 @@ Switch to **Effects**, choose **Open MIDI** in the centered bottom toolbar, and 
 - **Auto** plays the MIDI while the waterfall continues, even when you miss notes.
 - **Practice** pauses each note or chord at the keyboard line until you play it. Choose **Any key** or **Exact notes**.
 - Exact-note practice checks pitches, not how long you hold a key.
-- MIDI files control pitch, timing, duration, and velocity only. Sound comes from the currently selected OpenPiano instrument and its active audio engine; MIDI program changes are ignored.
+- MIDI files control pitch, timing, duration, and velocity only. MIDI program changes are ignored; the file does not replace your selected OpenPiano instrument.
+- While a MIDI file is loaded, its waterfall is the only falling-note layer. The normal Effects waterfall is temporarily suppressed and returns when the MIDI file is unloaded.
 - No physical MIDI controller is required. Your normal keyboard, mouse piano, and custom key bindings work as practice input.
 
 ### MIDI compatibility
@@ -47,11 +48,11 @@ You can also put your own compatible SF2 or SF3 files in OpenPiano/soundfonts/ w
 
 After the assets are added, the workflow creates `OpenPiano-Waterfall.exe` — the portable Windows build. GitHub Actions wraps uploaded artifacts in a ZIP, but the ZIP contains only this executable.
 
-You can also run the workflow manually from **Actions → Windows build and tests → Run workflow**.
+You can also run the workflow manually from **Actions → Windows build and tests → Run workflow**. Enable **Create a GitHub Release and publish the EXE asset** to build a release for the current app version; the workflow attaches the `.exe` directly and updates the manifest used by in-app updates.
 
 ## Updates
 
-The app checks this repository's [latest.json](latest.json) manifest and [GitHub Releases](https://github.com/AzkiVIP/OpenPiano-Waterfall/releases). Portable updates are manual: the app opens the release page, where you download the new EXE and replace the previous one after closing it. In-app installer handoff is disabled for portable-only releases.
+The app checks this repository's [latest.json](latest.json) manifest. On supported portable installs, choose **Update now** to download the release EXE, verify its SHA-256 and file size, close OpenPiano, replace the running executable, and reopen the updated app. If the application folder is not writable or the manifest is incomplete, the app opens the release page for a manual download.
 
 ## Project and attribution
 

@@ -4,10 +4,12 @@ from ..update_handoff import arm_update
 
 from ..update_cleanup import PreparationLease, discard_staging, maintain_updates
 
+import base64
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -50,6 +52,7 @@ _VALID_UPDATE_CHANNELS = {"stable", "nightly"}
 _REQUEST_RETRIES = 3
 _REQUEST_RETRY_DELAY_SECONDS = 0.5
 _UPDATE_STAGING_PREFIX = "openpiano-update-"
+_PORTABLE_STAGING_PREFIX = ".openpiano-update-"
 _MAX_MANIFEST_BYTES = 1024 * 1024
 _UPDATE_STAGING_MAX_AGE_SECONDS = 24 * 60 * 60
 
@@ -167,6 +170,7 @@ class UpdateCheckData:
     minimum_supported_version: str = "1.0.0"
     requires_manual_update: bool = False
     setup_managed_install: bool = False
+    portable_executable_update: bool = False
 
     @property
     def install_supported(self) -> bool:
@@ -207,6 +211,8 @@ class PreparedUpdateInstall:
     requires_elevation: bool = False
     verification: PreparedUpdateVerification | None = None
     notes: tuple[str, ...] = ()
+    portable_executable: bool = False
+    target_executable: Path | None = None
 
 
 class SelfUpdater:
@@ -256,6 +262,14 @@ class SelfUpdater:
         minimum_tuple = parse_semver(minimum_supported)
         current_tuple = parse_semver(current_normalized)
         requires_manual = bool(minimum_tuple and current_tuple and current_tuple < minimum_tuple)
+        portable_payload = bool(
+            update_available and self._is_portable_executable_payload(manifest.setup_url)
+        )
+        install_target_supported = (
+            self._is_portable_update_supported(manifest.setup_url)
+            if portable_payload
+            else (self._is_setup_managed_install() if update_available else False)
+        )
         return UpdateCheckData(
             update_available=update_available,
             current_version=current_normalized,
@@ -270,8 +284,47 @@ class SelfUpdater:
             channel=manifest.channel,
             minimum_supported_version=minimum_supported,
             requires_manual_update=requires_manual,
-            setup_managed_install=self._is_setup_managed_install(),
+            setup_managed_install=install_target_supported,
+            portable_executable_update=portable_payload,
         )
+
+    def _is_portable_executable_payload(self, url: str) -> bool:
+        if sys.platform != "win32" or not getattr(sys, "frozen", False):
+            return False
+        candidate = urlparse(str(url or "").strip()).path.rsplit("/", 1)[-1]
+        running_name = Path(sys.executable).name
+        return bool(
+            candidate
+            and candidate.lower().endswith(".exe")
+            and candidate.casefold() == running_name.casefold()
+        )
+
+    def _is_portable_update_supported(self, url: str) -> bool:
+        if not self._is_portable_executable_payload(url):
+            return False
+        try:
+            raw_target = Path(sys.executable)
+            if raw_target.is_symlink():
+                return False
+            target = raw_target.resolve(strict=True)
+            install = self._install_dir.resolve(strict=True)
+            if target.parent != install or not target.is_file():
+                return False
+            target_info = target.lstat()
+            parent_info = target.parent.lstat()
+            if (
+                getattr(target_info, "st_file_attributes", 0) & (0x400 | 0x1)
+                or target.parent.is_symlink()
+                or getattr(parent_info, "st_file_attributes", 0) & 0x400
+            ):
+                return False
+            probe = install / f".{target.stem}.update-check-{uuid.uuid4().hex}.tmp"
+            descriptor = os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(descriptor)
+            probe.unlink(missing_ok=True)
+            return True
+        except (OSError, RuntimeError, ValueError):
+            return False
 
     def prepare_update(
         self,
@@ -286,22 +339,34 @@ class SelfUpdater:
         if not getattr(sys, "frozen", False):
             raise RuntimeError("Self-update is available only in packaged (frozen) builds.")
         if not check_data.setup_managed_install:
-            raise RuntimeError("In-app update install is available only for setup-managed installs.")
+            raise RuntimeError("In-app updating is not supported for this executable location.")
         if check_data.requires_manual_update:
             raise RuntimeError("This version is below the minimum supported auto-update version.")
         if not check_data.setup_url:
-            raise RuntimeError("No setup installer URL was provided in latest.json.")
+            raise RuntimeError("No update executable URL was provided in latest.json.")
         if not check_data.setup_sha256 or check_data.setup_size <= 0:
-            raise RuntimeError("Setup installer metadata is incomplete in latest.json.")
+            raise RuntimeError("Update executable integrity metadata is incomplete in latest.json.")
 
+        portable = self._is_portable_executable_payload(check_data.setup_url)
+        target_executable: Path | None = None
+        protection: PreparationLease | None = None
         _emit_progress(progress_callback, 0, "Preparing update...")
-        target_root = self._create_staging_root()
-        protection = PreparationLease(target_root)
-        try:
+        if portable:
+            if not self._is_portable_update_supported(check_data.setup_url):
+                raise RuntimeError("The application folder is not writable, so it cannot be updated in place.")
+            target_executable = Path(sys.executable).resolve(strict=True)
+            target_root = Path(tempfile.mkdtemp(
+                prefix=_PORTABLE_STAGING_PREFIX,
+                dir=str(target_executable.parent),
+            ))
+            setup_path = target_root / target_executable.name
+        else:
+            target_root = self._create_staging_root()
+            protection = PreparationLease(target_root)
             setup_name = self._setup_filename_from_url(check_data.setup_url, check_data.latest_version)
             setup_path = target_root / setup_name
-            mode_arg = self._installer_mode_arg()
 
+        try:
             self._download_setup(
                 url=check_data.setup_url,
                 sha256=check_data.setup_sha256,
@@ -312,19 +377,25 @@ class SelfUpdater:
             )
             _ensure_not_stopped(stop_event)
             _emit_progress(progress_callback, 100, "Verifying update package...")
-            _emit_progress(progress_callback, 100, "Ready to install update.")
+            _emit_progress(progress_callback, 100, "Ready to apply update.")
         except Exception:
-            protection.close()
-            discard_staging(target_root, self._runtime_storage_dir)
+            if protection is not None:
+                protection.close()
+            if portable:
+                shutil.rmtree(target_root, ignore_errors=True)
+            else:
+                discard_staging(target_root, self._runtime_storage_dir)
             raise
         return PreparedUpdateInstall(
             latest_version=str(check_data.latest_version or ""),
             setup_path=setup_path,
             staging_root=target_root,
             _preparation=protection,
-            requires_elevation=(mode_arg == "/ALLUSERS"),
+            requires_elevation=False if portable else (self._installer_mode_arg() == "/ALLUSERS"),
             verification=PreparedUpdateVerification(check_data.setup_sha256.lower(), check_data.setup_size),
             notes=tuple(check_data.notes),
+            portable_executable=portable,
+            target_executable=target_executable,
         )
 
     def launch_prepared_update(
@@ -352,21 +423,150 @@ class SelfUpdater:
                 if digest.hexdigest() != verification.sha256:
                     raise RuntimeError('Prepared installer SHA256 changed before launch.')
                 _ensure_not_stopped(stop_event)
-                arm_update(setup_path=prepared.setup_path, sha256=verification.sha256,
-                           size=verification.size, version=prepared.latest_version,
-                           current_version=self._app_version, notes=prepared.notes,
-                           install_dir=self._install_dir, mode=self._installer_mode_arg(),
-                           restart=restart_after_update, staging_root=prepared.staging_root)
+                if prepared.portable_executable:
+                    self._launch_portable_update(
+                        prepared,
+                        sha256=verification.sha256,
+                        size=verification.size,
+                        restart_after_update=restart_after_update,
+                    )
+                else:
+                    arm_update(setup_path=prepared.setup_path, sha256=verification.sha256,
+                               size=verification.size, version=prepared.latest_version,
+                               current_version=self._app_version, notes=prepared.notes,
+                               install_dir=self._install_dir, mode=self._installer_mode_arg(),
+                               restart=restart_after_update, staging_root=prepared.staging_root)
             if prepared._preparation is not None:
                 prepared._preparation.close()
         except Exception:
             self.discard_prepared_update(prepared)
             raise
 
+    def _launch_portable_update(
+        self,
+        prepared: PreparedUpdateInstall,
+        *,
+        sha256: str,
+        size: int,
+        restart_after_update: bool,
+    ) -> None:
+        if sys.platform != "win32" or prepared.target_executable is None:
+            raise RuntimeError("Portable executable replacement is only supported on Windows.")
+        target = Path(prepared.target_executable).resolve(strict=True)
+        staging = Path(prepared.staging_root).resolve(strict=True)
+        source = Path(prepared.setup_path).resolve(strict=True)
+        install = self._install_dir.resolve(strict=True)
+        if target.parent != install or staging.parent != install or source.parent != staging:
+            raise RuntimeError("Portable update files are outside the application folder.")
+        if target.name.casefold() != source.name.casefold() or target.is_symlink():
+            raise RuntimeError("Portable update target does not match the running application.")
+        if getattr(target.lstat(), "st_file_attributes", 0) & 0x400:
+            raise RuntimeError("Portable update target cannot be a reparse point.")
+
+        powershell = str(
+            Path(os.environ.get("WINDIR", r"C:\Windows"))
+            / "System32"
+            / "WindowsPowerShell"
+            / "v1.0"
+            / "powershell.exe"
+        )
+        if not Path(powershell).is_file():
+            powershell = shutil.which("powershell.exe") or shutil.which("powershell") or ""
+        if not powershell:
+            raise RuntimeError("Windows PowerShell could not be found to apply the portable update.")
+
+        payload = json.dumps({
+            "process_id": int(os.getpid()),
+            "source": str(source),
+            "target": str(target),
+            "staging": str(staging),
+            "sha256": str(sha256).lower(),
+            "size": int(size),
+            "restart": bool(restart_after_update),
+        }, ensure_ascii=True)
+        environment = os.environ.copy()
+        environment["OPENPIANO_PORTABLE_UPDATE"] = payload
+        script = r"""
+$ErrorActionPreference = 'Stop'
+$data = [Environment]::GetEnvironmentVariable('OPENPIANO_PORTABLE_UPDATE', 'Process') | ConvertFrom-Json
+$source = [string]$data.source
+$target = [string]$data.target
+$staging = [string]$data.staging
+$expectedHash = ([string]$data.sha256).ToLowerInvariant()
+$expectedSize = [int64]$data.size
+$backup = $target + '.previous-' + [guid]::NewGuid().ToString('N')
+$temp = $target + '.replace-' + [guid]::NewGuid().ToString('N')
+$movedOriginal = $false
+try {
+    $running = Get-Process -Id ([int]$data.process_id) -ErrorAction SilentlyContinue
+    if ($null -ne $running) {
+        Wait-Process -Id ([int]$data.process_id) -Timeout 180 -ErrorAction Stop
+    }
+    if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Downloaded executable is missing.' }
+    $sourceItem = Get-Item -LiteralPath $source
+    if ([int64]$sourceItem.Length -ne $expectedSize) { throw 'Downloaded executable size changed.' }
+    if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) {
+        throw 'Downloaded executable failed SHA-256 verification.'
+    }
+    Copy-Item -LiteralPath $source -Destination $temp
+    if ([int64](Get-Item -LiteralPath $temp).Length -ne $expectedSize) { throw 'Temporary executable size mismatch.' }
+    if ((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) {
+        throw 'Temporary executable failed SHA-256 verification.'
+    }
+    Move-Item -LiteralPath $target -Destination $backup
+    $movedOriginal = $true
+    Move-Item -LiteralPath $temp -Destination $target
+    if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) {
+        throw 'Installed executable failed SHA-256 verification.'
+    }
+    if ([bool]$data.restart) { Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target) }
+    Remove-Item -LiteralPath $backup -Force
+    Start-Sleep -Milliseconds 500
+    Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    exit 0
+}
+catch {
+    if ($movedOriginal -and (Test-Path -LiteralPath $backup -PathType Leaf)) {
+        Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+        Move-Item -LiteralPath $backup -Destination $target -Force -ErrorAction SilentlyContinue
+    }
+    Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    exit 1
+}
+"""
+        encoded_script = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+        creation_flags = (
+            getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        )
+        subprocess.Popen(
+            [
+                powershell,
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-EncodedCommand",
+                encoded_script,
+            ],
+            cwd=str(staging),
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=creation_flags,
+        )
+
     def discard_prepared_update(self, prepared: PreparedUpdateInstall) -> None:
         if prepared._preparation is not None:
             prepared._preparation.close()
-        discard_staging(Path(prepared.staging_root), self._runtime_storage_dir)
+        if prepared.portable_executable:
+            shutil.rmtree(Path(prepared.staging_root), ignore_errors=True)
+        else:
+            discard_staging(Path(prepared.staging_root), self._runtime_storage_dir)
 
     def _create_staging_root(self) -> Path:
         self._runtime_storage_dir.mkdir(parents=True, exist_ok=True)

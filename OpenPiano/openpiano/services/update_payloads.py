@@ -21,6 +21,7 @@ def update_result_payload(check: UpdateCheckData) -> dict[str, object]:
         "notes": list(check.notes or []),
         "install_supported": bool(check.install_supported),
         "setup_managed_install": bool(check.setup_managed_install),
+        "portable_executable_update": bool(check.portable_executable_update),
         "channel": str(check.channel or "stable"),
         "minimum_supported_version": str(check.minimum_supported_version or "1.0.0"),
         "requires_manual_update": bool(check.requires_manual_update),
@@ -47,6 +48,7 @@ def prepared_update_payload(
         "minimum_supported_version": str(payload.get("minimum_supported_version") or "1.0.0"),
         "requires_manual_update": bool(payload.get("requires_manual_update", False)),
         "setup_managed_install": bool(payload.get("setup_managed_install", False)),
+        "portable_executable_update": bool(payload.get("portable_executable_update", False)),
     }
 
 

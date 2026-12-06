@@ -6,7 +6,7 @@ from typing import Literal, cast
 from openpiano.core.normalize import clamp_float, quantize_step
 
 APP_NAME = "OpenPiano"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 INNO_SETUP_APP_ID = "{6F3D8F7B-8D67-4E52-9A6C-C5F327EA2D91}"
 OFFICIAL_WEBSITE_URL = "https://github.com/AzkiVIP/OpenPiano-Waterfall"
 DONATE_PAGE_URL = "https://www.justagwas.com/donate"

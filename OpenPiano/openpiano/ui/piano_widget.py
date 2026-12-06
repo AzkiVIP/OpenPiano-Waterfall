@@ -122,6 +122,7 @@ class PianoWidget(QWidget):
         self._active_effect_streams: dict[int, _EffectStream] = {}
         self._released_effect_streams: list[_EffectStream] = []
         self._effect_sparks: list[_EffectSpark] = []
+        self._waterfall_suppressed = False
         self._last_effect_tick = 0.0
         self._anim_timer_id = 0
         self.setMouseTracking(True)
@@ -289,6 +290,15 @@ class PianoWidget(QWidget):
         self._update_effect_stage()
         self._stop_animation_timer_if_idle()
 
+    def set_waterfall_suppressed(self, suppressed: bool) -> None:
+        """Hide only the built-in Effects waterfall while a MIDI player owns the visual layer."""
+        target = bool(suppressed)
+        if target == self._waterfall_suppressed:
+            return
+        self._waterfall_suppressed = target
+        if target:
+            self.clear_effects()
+
     def _effect_stage_update_rect(self) -> QRect:
         key_top = self._top_margin()
         return self.rect().adjusted(0, 0, 0, -(self.height() - key_top - self._sp(3)))
@@ -309,7 +319,7 @@ class PianoWidget(QWidget):
         return float(self._sp(self._EFFECT_SPEED_PER_SECOND))
 
     def _start_note_effect(self, note: int, rect: QRectF) -> None:
-        if self._piano_style != "effects":
+        if self._piano_style != "effects" or self._waterfall_suppressed:
             return
         now = time.monotonic()
         width_inset = min(self._sp(5 if not is_black_key(note) else 3), rect.width() * 0.22)
@@ -353,6 +363,8 @@ class PianoWidget(QWidget):
 
     def _release_note_effect(self, note: int) -> None:
         stream = self._active_effect_streams.pop(note, None)
+        if self._waterfall_suppressed:
+            return
         if stream is None:
             return
         stream.released_at = time.monotonic()

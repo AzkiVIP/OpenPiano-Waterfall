@@ -2356,11 +2356,11 @@ class MainWindow(QMainWindow):
             buttons=QMessageBox.Retry | QMessageBox.Close, default_button=QMessageBox.Close)
         return response == QMessageBox.Retry
 
-    def ask_update_install_preference(self, *, latest_version: str, details_text: str = "", install_supported: bool = True) -> tuple[bool, bool]:
-        return ask_update_install_preference(self, latest_version=latest_version, details_text=details_text, install_supported=install_supported)
+    def ask_update_install_preference(self, *, latest_version: str, details_text: str = "", install_supported: bool = True, portable_update: bool = False) -> tuple[bool, bool]:
+        return ask_update_install_preference(self, latest_version=latest_version, details_text=details_text, install_supported=install_supported, portable_update=portable_update)
 
-    def ask_update_handoff(self, *, version: str, default_restart: bool = True, requires_elevation: bool = False) -> tuple[bool, bool]:
-        return ask_update_handoff(self, version=version, default_restart=default_restart, requires_elevation=requires_elevation)
+    def ask_update_handoff(self, *, version: str, default_restart: bool = True, requires_elevation: bool = False, portable: bool = False) -> tuple[bool, bool]:
+        return ask_update_handoff(self, version=version, default_restart=default_restart, requires_elevation=requires_elevation, portable=portable)
 
     def show_update_progress(self, title: str, text: str, *, allow_cancel: bool = True) -> None:
         dialog = get_update_dialog(self)
@@ -2718,6 +2718,7 @@ class MainWindow(QMainWindow):
         self.midi_file_label.setText(clean_name or "No MIDI loaded")
         self.midi_file_label.setToolTip(clean_name or "Open a MIDI file to begin.")
         ready = bool(clean_name)
+        self.piano_widget.set_waterfall_suppressed(ready)
         self.midi_play_button.setEnabled(ready)
         self.midi_stop_button.setEnabled(ready)
         self.midi_status_label.setText("Ready" if ready else "No file")
