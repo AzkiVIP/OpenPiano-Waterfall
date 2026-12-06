@@ -32,6 +32,7 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _MANIFEST_ALLOWED_HOSTS = {
     "justagwas.com",
     "www.justagwas.com",
+    "raw.githubusercontent.com",
 }
 _UPDATE_ALLOWED_HOSTS = {
     "github.com",
@@ -43,6 +44,7 @@ _UPDATE_ALLOWED_HOSTS = {
     "downloads.justagwas.com",
     "objects.githubusercontent.com",
     "github-releases.githubusercontent.com",
+    "release-assets.githubusercontent.com",
 }
 _VALID_UPDATE_CHANNELS = {"stable", "nightly"}
 _REQUEST_RETRIES = 3
