@@ -96,7 +96,9 @@ from openpiano.services.update_payloads import (
     update_notes_text,
     update_result_payload,
 )
+from openpiano.core.midi_file import load_midi_file
 from openpiano.ui.main_window import MainWindow
+from openpiano.ui.midi_waterfall_dialog import MidiWaterfallDialog
 
 
 AudioFactory = Callable[[], AudioEngineProtocol]
@@ -316,6 +318,7 @@ class PianoAppController(QObject):
             theme=effective_theme,
             icon_path=resolved_icon,
         )
+        self._midi_file_dialog: MidiWaterfallDialog | None = None
 
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
@@ -398,6 +401,7 @@ class PianoAppController(QObject):
         self.window.midiInputDropdownOpened.connect(self._on_midi_input_dropdown_opened)
         self.window.recordingToggled.connect(self._on_recording_toggled)
         self.window.saveRecordingRequested.connect(self._on_save_recording_requested)
+        self.window.midiFileRequested.connect(self._on_midi_file_requested)
         self.window.allNotesOffRequested.connect(self._on_all_notes_off_requested)
         self.window.tutorialRequested.connect(self._on_tutorial_requested)
         self.window.tutorialNextRequested.connect(self._advance_tutorial)
@@ -1508,6 +1512,92 @@ class PianoAppController(QObject):
         self._reset_midi_input()
         self._midi_input_device = str(device).strip()
         self._restore_midi_input_device(persist=True, show_warning=True)
+
+    def _on_midi_file_requested(self) -> None:
+        """Open a Standard MIDI file in the synchronized waterfall player."""
+        if self._is_shutdown:
+            return
+        path_text, _selected_filter = QFileDialog.getOpenFileName(
+            self.window,
+            "Open MIDI File",
+            str(Path.home()),
+            "MIDI files (*.mid *.midi)",
+        )
+        if not path_text:
+            return
+
+        try:
+            data = load_midi_file(path_text)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.window.show_warning("Could Not Open MIDI File", str(exc))
+            return
+        except Exception as exc:
+            self.window.show_warning(
+                "Could Not Open MIDI File",
+                f"An unexpected error occurred while reading the MIDI file.\n\n{exc}",
+            )
+            return
+
+        previous = self._midi_file_dialog
+        if previous is not None:
+            try:
+                previous.stop()
+                previous.close()
+                previous.deleteLater()
+            except Exception:
+                pass
+        try:
+            dialog = MidiWaterfallDialog(data, self.window.theme, self.window)
+            dialog.noteOn.connect(
+                lambda event_id, note, velocity, player=dialog:
+                    self._on_midi_file_note_on(player, event_id, note, velocity)
+            )
+            dialog.noteOff.connect(
+                lambda event_id, player=dialog:
+                    self._on_midi_file_note_off(player, event_id)
+            )
+            dialog.destroyed.connect(
+                lambda _obj=None, player=dialog: self._on_midi_file_dialog_destroyed(player)
+            )
+            self._midi_file_dialog = dialog
+            dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
+        except Exception as exc:
+            self._midi_file_dialog = None
+            self.window.show_warning(
+                "MIDI Player Error",
+                f"The MIDI file was parsed, but the player window could not be opened.\n\n{exc}",
+            )
+
+    @staticmethod
+    def _midi_file_source(dialog: MidiWaterfallDialog, event_id: int) -> str:
+        return f"file-midi:{id(dialog)}:{int(event_id)}"
+
+    def _on_midi_file_note_on(
+        self,
+        dialog: MidiWaterfallDialog,
+        event_id: int,
+        note: int,
+        velocity: int,
+    ) -> None:
+        if self._is_shutdown or self._audio_handoff:
+            return
+        source = self._midi_file_source(dialog, event_id)
+        self._activate_external_source(
+            int(note),
+            source,
+            int(velocity),
+            timestamp=time.monotonic(),
+        )
+
+    def _on_midi_file_note_off(self, dialog: MidiWaterfallDialog, event_id: int) -> None:
+        source = self._midi_file_source(dialog, event_id)
+        self._release_source(source, timestamp=time.monotonic())
+
+    def _on_midi_file_dialog_destroyed(self, dialog: MidiWaterfallDialog) -> None:
+        if self._midi_file_dialog is dialog:
+            self._midi_file_dialog = None
 
     def _on_recording_toggled(self, active: bool) -> None:
         if active and self._audio_handoff:
@@ -3088,6 +3178,11 @@ class PianoAppController(QObject):
         if self._is_shutdown:
             return
         self._is_shutdown = True
+        midi_dialog = self._midi_file_dialog
+        self._midi_file_dialog = None
+        if midi_dialog is not None:
+            self._safe_call(midi_dialog.stop)
+            self._safe_call(midi_dialog.close)
         self._keyboard_layout_monitor.close()
         self._update_stop_event.set()
         self._recording_save_stop_event.set()
