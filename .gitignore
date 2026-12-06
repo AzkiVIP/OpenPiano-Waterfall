@@ -16,6 +16,7 @@ build/
 dist/
 /release/
 *.spec
+!/OpenPiano/OpenPiano-Waterfall.spec
 /OpenPiano/version.txt
 
 *.ps1
@@ -23,6 +24,9 @@ dist/
 /OpenPiano/tests/
 
 /OpenPiano/OpenPiano_config.json
-/OpenPiano/soundfonts/
+/OpenPiano/soundfonts/*
+!/OpenPiano/soundfonts/README.md
+!/OpenPiano/soundfonts/*.sf2
+!/OpenPiano/soundfonts/*.sf3
 /OpenPiano/user_soundfonts/
 /scripts/
