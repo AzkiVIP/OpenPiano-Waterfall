@@ -112,7 +112,7 @@ class PortableUpdaterTests(unittest.TestCase):
                 self.assertTrue(prepared.portable_executable)
                 self.assertEqual(prepared.target_executable.resolve(), self.target.resolve())
                 self.assertEqual(prepared.setup_path.read_bytes(), payload)
-                self.assertEqual(prepared.setup_path.parent.parent, self.install)
+                self.assertEqual(prepared.setup_path.parent.parent.resolve(), self.install.resolve())
             finally:
                 self.updater.discard_prepared_update(prepared)
         self.assertFalse(prepared.staging_root.exists())
