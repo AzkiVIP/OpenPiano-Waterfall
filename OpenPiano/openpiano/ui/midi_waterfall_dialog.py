@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import math
 import time
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
@@ -36,6 +37,10 @@ class MidiWaterfallCanvas(QWidget):
         self._theme = theme
         self._position = 0.0
         self._active_notes: set[int] = set()
+        self._visible_event_ids: set[int] = set()
+        self._notes_by_start = tuple(sorted(data.notes, key=lambda item: (item.start, item.event_id)))
+        self._note_start_times = [item.start for item in self._notes_by_start]
+        self._notes_by_id = {item.event_id: item for item in self._notes_by_start}
         lowest = min(note.note for note in data.notes)
         highest = max(note.note for note in data.notes)
         self._note_min = max(0, lowest - 2)
@@ -55,6 +60,24 @@ class MidiWaterfallCanvas(QWidget):
     def set_active_notes(self, notes: set[int]) -> None:
         self._active_notes = {int(note) for note in notes}
         self.update()
+
+    def set_visible_event_ids(self, event_ids: set[int]) -> None:
+        self._visible_event_ids = {int(event_id) for event_id in event_ids}
+        self.update()
+
+    def _visible_notes(self, window_end: float):
+        """Return only future-in-window notes and notes active at the playhead."""
+        first = bisect_left(self._note_start_times, self._position)
+        last = bisect_right(self._note_start_times, float(window_end))
+        visible = {
+            item.event_id: item
+            for item in self._notes_by_start[first:last]
+        }
+        for event_id in self._visible_event_ids:
+            item = self._notes_by_id.get(event_id)
+            if item is not None:
+                visible[event_id] = item
+        return sorted(visible.values(), key=lambda item: (item.start, item.note, item.event_id))
 
     def _lane_width(self) -> float:
         count = max(1, self._note_max - self._note_min + 1)
@@ -84,7 +107,13 @@ class MidiWaterfallCanvas(QWidget):
             painter.setPen(QPen(line_color, 1))
             painter.drawLine(int(round(x)), self.TOP_MARGIN, int(round(x)), int(hit_line))
 
-        for second in range(0, int(self._data.duration) + 1):
+        visible_seconds = max(0.0, (hit_line - self.TOP_MARGIN) / pixels_per_second)
+        first_second = max(0, int(math.floor(self._position)))
+        last_second = min(
+            int(math.ceil(self._data.duration)),
+            int(math.ceil(self._position + visible_seconds)),
+        )
+        for second in range(first_second, last_second + 1):
             y = hit_line - (second - self._position) * pixels_per_second
             if self.TOP_MARGIN <= y <= hit_line:
                 painter.setPen(QPen(QColor(self._theme.border), 1, Qt.PenStyle.DotLine))
@@ -96,7 +125,7 @@ class MidiWaterfallCanvas(QWidget):
         painter.save()
         painter.setClipRect(0, self.TOP_MARGIN, self.width(), max(1, int(hit_line - self.TOP_MARGIN)))
         accent = QColor(self._theme.accent)
-        for item in self._data.notes:
+        for item in self._visible_notes(self._position + visible_seconds):
             note_bottom = hit_line - (item.start - self._position) * pixels_per_second
             note_top = hit_line - (item.end - self._position) * pixels_per_second
             if note_bottom < self.TOP_MARGIN or note_top > hit_line:
@@ -167,6 +196,7 @@ class MidiWaterfallDialog(QDialog):
         self._clock_started_at = 0.0
         self._clock_origin_position = 0.0
         self._active_ids: set[int] = set()
+        self._paused_visual_ids: set[int] = set()
         self._notes_by_id = {note.event_id: note for note in data.notes}
         events: list[tuple[float, int, int]] = []
         for note in data.notes:
@@ -282,14 +312,20 @@ class MidiWaterfallDialog(QDialog):
 
     def _sync_active_visuals(self) -> None:
         self.canvas.set_active_notes({self._notes_by_id[event_id].note for event_id in self._active_ids})
+        self.canvas.set_visible_event_ids(self._active_ids | self._paused_visual_ids)
 
-    def _release_active(self) -> None:
+    def _release_active(self, *, preserve_visual: bool = False) -> None:
+        if preserve_visual:
+            self._paused_visual_ids = set(self._active_ids)
+        else:
+            self._paused_visual_ids.clear()
         for event_id in tuple(self._active_ids):
             self.noteOff.emit(event_id)
         self._active_ids.clear()
         self._sync_active_visuals()
 
     def _start_active_at_position(self) -> None:
+        self._paused_visual_ids.clear()
         self._active_ids = self._active_notes_at(self._position)
         for event_id in sorted(self._active_ids):
             note = self._notes_by_id[event_id]
@@ -329,7 +365,7 @@ class MidiWaterfallDialog(QDialog):
             return
         self._timer.stop()
         self._playing = False
-        self._release_active()
+        self._release_active(preserve_visual=True)
         self.play_button.setText("Play")
         self.status_label.setText("Paused")
         self._set_position_ui()
@@ -360,6 +396,9 @@ class MidiWaterfallDialog(QDialog):
             self._playing = True
             self.play_button.setText("Pause")
             self.status_label.setText("Playing")
+        else:
+            self._paused_visual_ids = self._active_notes_at(self._position)
+            self._sync_active_visuals()
         self._set_position_ui()
 
     def _on_slider_changed(self, value: int) -> None:

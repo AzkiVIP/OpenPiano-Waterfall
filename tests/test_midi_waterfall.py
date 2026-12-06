@@ -12,13 +12,14 @@ try:
     from PySide6.QtWidgets import QApplication
     from openpiano.core.midi_file import MidiFileData, MidiNote
     from openpiano.core.theme import get_theme
-    from openpiano.ui.midi_waterfall_dialog import MidiWaterfallDialog
+    from openpiano.ui.midi_waterfall_dialog import MidiWaterfallCanvas, MidiWaterfallDialog
     PYSIDE_AVAILABLE = True
 except ImportError:
     QApplication = None
     MidiFileData = None
     MidiNote = None
     get_theme = None
+    MidiWaterfallCanvas = None
     MidiWaterfallDialog = None
     PYSIDE_AVAILABLE = False
 
@@ -58,6 +59,7 @@ class MidiWaterfallDialogTests(unittest.TestCase):
             dialog.pause()
             self.assertFalse(dialog._playing)
             self.assertIn(1, note_offs)
+            self.assertIn(1, dialog.canvas._visible_event_ids)
 
             rendered = dialog.canvas.grab()
             self.assertFalse(rendered.isNull())
@@ -69,6 +71,25 @@ class MidiWaterfallDialogTests(unittest.TestCase):
         finally:
             dialog.close()
             self.app.processEvents()
+
+
+    def test_canvas_culls_notes_outside_visible_window(self) -> None:
+        data = MidiFileData(
+            path=Path("visible-window.mid"),
+            duration=30.0,
+            track_count=1,
+            notes=(
+                MidiNote(0, 60, 90, 0.0, 12.0, 0, 0),
+                MidiNote(1, 61, 90, 1.0, 5.0, 0, 0),
+                MidiNote(2, 62, 90, 6.0, 7.0, 0, 0),
+                MidiNote(3, 63, 90, 20.0, 22.0, 0, 0),
+            ),
+        )
+        canvas = MidiWaterfallCanvas(data, get_theme("dark"))
+        canvas.set_position(5.0)
+        canvas.set_visible_event_ids({0})
+        visible_ids = {note.event_id for note in canvas._visible_notes(9.8)}
+        self.assertEqual(visible_ids, {0, 2})
 
 
 if __name__ == "__main__":

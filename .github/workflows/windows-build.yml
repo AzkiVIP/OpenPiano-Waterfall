@@ -123,7 +123,13 @@ jobs:
           if ($null -eq $compiler) {
             throw "Inno Setup compiler was not found under $programFilesX86."
           }
-          & $compiler.FullName "installer.iss"
+          $config = Get-Content "openpiano/core/config.py" -Raw
+          $versionMatch = [regex]::Match($config, 'APP_VERSION\s*=\s*"([^"]+)"')
+          if (-not $versionMatch.Success) {
+            throw "APP_VERSION was not found in openpiano/core/config.py."
+          }
+          $appVersion = $versionMatch.Groups[1].Value
+          & $compiler.FullName "/DAppVersion=$appVersion" "installer.iss"
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed with exit code $LASTEXITCODE"
           }

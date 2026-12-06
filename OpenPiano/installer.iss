@@ -1,5 +1,7 @@
 #define AppName "OpenPiano Waterfall"
-#define AppVersion "2.1.0"
+#ifndef AppVersion
+  #define AppVersion "2.1.0"
+#endif
 #define AppExeName "OpenPiano-Waterfall.exe"
 
 [Setup]
