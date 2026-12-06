@@ -2641,10 +2641,11 @@ class PianoAppController(QObject):
             self._recorder.add_note_off(note, timestamp=timestamp, key_release_fallback=False, damping_resonance=False)
 
     def _stop_local_notes(self) -> None:
+        preserved_sources = ('midi:', 'file-midi:')
         for source in tuple(self._source_to_sounding_note):
-            if not source.startswith('midi:'):
+            if not source.startswith(preserved_sources):
                 self._source_to_sounding_note.pop(source)
-        self._note_lifecycle.discard_sources(lambda source: not source.startswith('midi:'),
+        self._note_lifecycle.discard_sources(lambda source: not source.startswith(preserved_sources),
             stop_note=self._stop_note, set_pressed=self.window.piano_widget.set_pressed)
         self._active_bindings.clear()
         self._active_binding_sources.clear()
@@ -2662,6 +2663,14 @@ class PianoAppController(QObject):
 
     def _stop_all_notes(self, *, preserve_pedal: bool = False,
                         timestamp: float | None = None, midi_cutoff: int | None = None) -> None:
+        # Stop the file player first so its scheduled notes cannot resume after a panic,
+        # instrument switch, mode change, or audio-engine handoff.
+        midi_dialog = getattr(self, "_midi_file_dialog", None)
+        if midi_dialog is not None:
+            try:
+                midi_dialog.stop()
+            except RuntimeError:
+                self._midi_file_dialog = None
         self._midi_input_epoch += 1
         snapshot = getattr(self._midi_manager, 'input_snapshot', None)
         if midi_cutoff is None and callable(snapshot):
