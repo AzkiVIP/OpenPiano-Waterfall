@@ -137,6 +137,7 @@ class MainWindow(QMainWindow):
     midiInputDropdownOpened = Signal()
     recordingToggled = Signal(bool)
     saveRecordingRequested = Signal()
+    midiFileRequested = Signal()
     allNotesOffRequested = Signal()
     tutorialRequested = Signal()
     tutorialNextRequested = Signal()
@@ -913,6 +914,10 @@ class MainWindow(QMainWindow):
         self.controls_toggle_button.setChecked(self._controls_visible)
         self.controls_toggle_button.clicked.connect(self._on_controls_toggle_clicked)
 
+        self.midi_file_button = FooterButton("MIDI Player", self.footer_bar)
+        self.midi_file_button.setObjectName("footerLink")
+        self.midi_file_button.clicked.connect(self.midiFileRequested.emit)
+
         self.tutorial_button = FooterButton("Tutorial", self.footer_bar)
         self.tutorial_button.setObjectName("footerLink")
         self.tutorial_button.clicked.connect(self.tutorialRequested.emit)
@@ -928,6 +933,7 @@ class MainWindow(QMainWindow):
             self.settings_toggle_button,
             self.stats_toggle_button,
             self.controls_toggle_button,
+            self.midi_file_button,
             self.tutorial_button,
             self.website_button,
             self.donate_button,
@@ -942,6 +948,7 @@ class MainWindow(QMainWindow):
             (self.controls_toggle_button, "Controls", "Show controls"),
             (self.stats_toggle_button, "Stats", "Hide stats"),
             (self.website_button, "Official website", "Open the OpenPiano website in your browser"),
+            (self.midi_file_button, "MIDI player", "Open a MIDI file and play it with a falling-note waterfall"),
             (self.tutorial_button, "Tutorial", "Start the guided tutorial"),
             (self.donate_button, "Donate", "Support Justagwas with an optional donation in your browser"),
         ):
@@ -949,7 +956,7 @@ class MainWindow(QMainWindow):
         footer_buttons = (
             self.theme_toggle_button, self.pin_toggle_button, self.settings_toggle_button,
             self.controls_toggle_button, self.stats_toggle_button,
-            self.website_button, self.tutorial_button, self.donate_button,
+            self.website_button, self.midi_file_button, self.tutorial_button, self.donate_button,
         )
         for previous, following in zip(footer_buttons, footer_buttons[1:]):
             QWidget.setTabOrder(previous, following)
@@ -961,6 +968,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.stats_toggle_button, 0, Qt.AlignLeft)
         row.addStretch(1)
         row.addWidget(self.website_button, 0, Qt.AlignRight)
+        row.addWidget(self.midi_file_button, 0, Qt.AlignRight)
         row.addWidget(self.tutorial_button, 0, Qt.AlignRight)
         row.addWidget(self.donate_button, 0, Qt.AlignRight)
 
