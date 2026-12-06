@@ -203,7 +203,7 @@ class MainWindow(QMainWindow):
             "black_key": "",
             "black_key_pressed": "",
         }
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle("OpenPiano Waterfall")
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, False)
         self._icon_path = icon_path
         if hasattr(Qt, "MSWindowsFixedSizeDialogHint"):
