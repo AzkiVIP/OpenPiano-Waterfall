@@ -12,7 +12,7 @@ OFFICIAL_WEBSITE_URL = "https://github.com/AzkiVIP/OpenPiano-Waterfall"
 DONATE_PAGE_URL = "https://www.justagwas.com/donate"
 
 UPDATE_CHECK_MANIFEST_URL = "https://raw.githubusercontent.com/AzkiVIP/OpenPiano-Waterfall/main/latest.json"
-UPDATE_CHECK_SETUP_URL = "https://github.com/AzkiVIP/OpenPiano-Waterfall/releases/latest/download/OpenPianoWaterfallSetup.exe"
+UPDATE_CHECK_SETUP_URL = ""
 
 DEFAULT_THEME_MODE: Literal["dark", "light"] = "dark"
 PianoStyle = Literal["premium", "classic", "effects"]

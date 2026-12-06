@@ -2,13 +2,13 @@
   "version": "2.1.0",
   "released": "2026-12-06",
   "url": "https://github.com/AzkiVIP/OpenPiano-Waterfall/releases/latest",
-  "url-update": "https://github.com/AzkiVIP/OpenPiano-Waterfall/releases/latest/download/OpenPianoWaterfallSetup.exe",
+  "url-update": "",
   "setup-sha256": "",
   "setup-size": 0,
   "channel": "stable",
-  "minimum_supported_version": "1.0.0",
+  "minimum_supported_version": "2.1.0",
   "notes": [
-    "Initial AzkiVIP Waterfall development build.",
-    "Adds Standard MIDI file playback with a falling-note waterfall, seek, pause, stop, and playback speed controls."
+    "Portable Windows build with an Effects-mode MIDI waterfall.",
+    "Practice mode supports any-key and exact-note progression."
   ]
 }

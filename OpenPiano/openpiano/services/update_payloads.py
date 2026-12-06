@@ -56,6 +56,6 @@ def update_notes_text(payload: dict[str, object]) -> str:
     if notes:
         text = "\n\nWhat's new:\n" + "\n".join((f"- {line}" for line in notes[:8]))
     if bool(payload.get("requires_manual_update", False)):
-        text += "\n\nThis version needs a manual update. Download and run the latest installer."
+        text += "\n\nThis version needs a manual update. Download the latest portable EXE from the release page and replace the previous executable."
     return text
 

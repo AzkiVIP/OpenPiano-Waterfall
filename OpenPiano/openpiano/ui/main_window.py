@@ -72,6 +72,7 @@ from openpiano.ui.panel_sections import (
     create_section_card,
 )
 from openpiano.ui.piano_widget import PianoWidget
+from openpiano.ui.midi_playback import MidiWaterfallOverlay
 from openpiano.ui.spotlight_overlay import SpotlightOverlay
 from openpiano.ui.stats_bar import StatsBar
 from openpiano.ui.styled_controls import ChevronComboBox, RoundHandleSliderStyle, SquareCheckBoxStyle
@@ -138,6 +139,11 @@ class MainWindow(QMainWindow):
     recordingToggled = Signal(bool)
     saveRecordingRequested = Signal()
     midiFileRequested = Signal()
+    midiPlayToggledRequested = Signal()
+    midiStopRequested = Signal()
+    midiSpeedChanged = Signal(float)
+    midiPlaybackModeChanged = Signal(str)
+    midiMatchModeChanged = Signal(str)
     allNotesOffRequested = Signal()
     tutorialRequested = Signal()
     tutorialNextRequested = Signal()
@@ -231,6 +237,7 @@ class MainWindow(QMainWindow):
 
         self.piano_widget = PianoWidget(self.theme, root)
         outer.addWidget(self.piano_widget, 0, Qt.AlignHCenter)
+        self.midi_waterfall_overlay = MidiWaterfallOverlay(self.piano_widget, self.theme)
 
         self.stats_bar = StatsBar(self.theme, root)
         outer.addWidget(self.stats_bar)
@@ -914,9 +921,93 @@ class MainWindow(QMainWindow):
         self.controls_toggle_button.setChecked(self._controls_visible)
         self.controls_toggle_button.clicked.connect(self._on_controls_toggle_clicked)
 
-        self.midi_file_button = FooterButton("MIDI Player", self.footer_bar)
-        self.midi_file_button.setObjectName("footerLink")
-        self.midi_file_button.clicked.connect(self.midiFileRequested.emit)
+        self.midi_controls_widget = QFrame(self.footer_bar)
+        self.midi_controls_widget.setObjectName("midiControls")
+        midi_layout = QHBoxLayout(self.midi_controls_widget)
+        midi_layout.setContentsMargins(0, 0, 0, 0)
+        midi_layout.setSpacing(self._sp(5))
+        midi_layout.setAlignment(Qt.AlignCenter)
+
+        self.midi_open_button = FooterButton("Open MIDI", self.midi_controls_widget)
+        self.midi_open_button.setObjectName("footerLink")
+        self.midi_open_button.clicked.connect(self.midiFileRequested.emit)
+
+        self.midi_play_button = FooterButton("Play", self.midi_controls_widget)
+        self.midi_play_button.setObjectName("footerLink")
+        self.midi_play_button.clicked.connect(self.midiPlayToggledRequested.emit)
+        self.midi_play_button.setEnabled(False)
+
+        self.midi_stop_button = FooterButton("Stop", self.midi_controls_widget)
+        self.midi_stop_button.setObjectName("footerLink")
+        self.midi_stop_button.clicked.connect(self.midiStopRequested.emit)
+        self.midi_stop_button.setEnabled(False)
+
+        self.midi_speed_combo = ChevronComboBox(self.midi_controls_widget)
+        self.midi_speed_combo.setObjectName("midiSpeedCombo")
+        for speed in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0):
+            self.midi_speed_combo.addItem(f"{speed:g}×", userData=speed)
+        self.midi_speed_combo.setCurrentIndex(2)
+        self.midi_speed_combo.setMinimumWidth(self._sp(64))
+        self.midi_speed_combo.currentIndexChanged.connect(
+            lambda index: self.midiSpeedChanged.emit(float(self.midi_speed_combo.itemData(index) or 1.0))
+        )
+
+        self.midi_mode_combo = ChevronComboBox(self.midi_controls_widget)
+        self.midi_mode_combo.setObjectName("midiModeCombo")
+        self.midi_mode_combo.addItem("Auto", userData="auto")
+        self.midi_mode_combo.addItem("Practice", userData="practice")
+        self.midi_mode_combo.setMinimumWidth(self._sp(88))
+        self.midi_mode_combo.currentIndexChanged.connect(
+            lambda index: self.midiPlaybackModeChanged.emit(str(self.midi_mode_combo.itemData(index) or "auto"))
+        )
+
+        self.midi_match_combo = ChevronComboBox(self.midi_controls_widget)
+        self.midi_match_combo.setObjectName("midiMatchCombo")
+        self.midi_match_combo.addItem("Any key", userData="any")
+        self.midi_match_combo.addItem("Exact notes", userData="exact")
+        self.midi_match_combo.setCurrentIndex(1)
+        self.midi_match_combo.setMinimumWidth(self._sp(100))
+        self.midi_match_combo.setVisible(False)
+        self.midi_match_combo.currentIndexChanged.connect(
+            lambda index: self.midiMatchModeChanged.emit(str(self.midi_match_combo.itemData(index) or "exact"))
+        )
+
+        self.midi_file_label = QLabel("No MIDI loaded", self.midi_controls_widget)
+        self.midi_file_label.setObjectName("footerMidiTitle")
+        self.midi_file_label.setMinimumWidth(self._sp(72))
+        self.midi_file_label.setMaximumWidth(self._sp(150))
+        self.midi_file_label.setToolTip("Open a MIDI file to show its notes in Effects mode.")
+
+        self.midi_status_label = QLabel("Ready", self.midi_controls_widget)
+        self.midi_status_label.setObjectName("footerMidiStatus")
+        self.midi_status_label.setMinimumWidth(self._sp(54))
+        self.midi_status_label.setAlignment(Qt.AlignCenter)
+
+        self.midi_time_label = QLabel("00:00 / 00:00", self.midi_controls_widget)
+        self.midi_time_label.setObjectName("footerMidiTime")
+        self.midi_time_label.setMinimumWidth(self._sp(92))
+        self.midi_time_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+        for widget in (
+            self.midi_open_button, self.midi_play_button, self.midi_stop_button,
+            self.midi_speed_combo, self.midi_mode_combo, self.midi_match_combo,
+            self.midi_file_label, self.midi_status_label, self.midi_time_label,
+        ):
+            if isinstance(widget, QPushButton):
+                widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+                widget.setFlat(True)
+            if isinstance(widget, (QPushButton, QComboBox)):
+                widget.setMinimumHeight(self._sp(26))
+
+        midi_layout.addWidget(self.midi_open_button)
+        midi_layout.addWidget(self.midi_play_button)
+        midi_layout.addWidget(self.midi_stop_button)
+        midi_layout.addWidget(self.midi_speed_combo)
+        midi_layout.addWidget(self.midi_mode_combo)
+        midi_layout.addWidget(self.midi_match_combo)
+        midi_layout.addWidget(self.midi_file_label)
+        midi_layout.addWidget(self.midi_status_label)
+        midi_layout.addWidget(self.midi_time_label)
 
         self.tutorial_button = FooterButton("Tutorial", self.footer_bar)
         self.tutorial_button.setObjectName("footerLink")
@@ -930,13 +1021,9 @@ class MainWindow(QMainWindow):
         self.donate_button.clicked.connect(self.donateRequested.emit)
 
         for button in (
-            self.settings_toggle_button,
-            self.stats_toggle_button,
-            self.controls_toggle_button,
-            self.midi_file_button,
-            self.tutorial_button,
-            self.website_button,
-            self.donate_button,
+            self.settings_toggle_button, self.stats_toggle_button, self.controls_toggle_button,
+            self.midi_open_button, self.midi_play_button, self.midi_stop_button,
+            self.tutorial_button, self.website_button, self.donate_button,
         ):
             button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             button.setFlat(True)
@@ -947,16 +1034,20 @@ class MainWindow(QMainWindow):
             (self.settings_toggle_button, "Settings", "Show or hide settings"),
             (self.controls_toggle_button, "Controls", "Show controls"),
             (self.stats_toggle_button, "Stats", "Hide stats"),
+            (self.midi_open_button, "Open MIDI", "Load a MIDI file into the Effects waterfall"),
+            (self.midi_play_button, "Play or pause MIDI", "Play or pause the current MIDI performance"),
+            (self.midi_stop_button, "Stop MIDI", "Stop playback and return to the beginning"),
             (self.website_button, "Official website", "Open the OpenPiano website in your browser"),
-            (self.midi_file_button, "MIDI player", "Open a MIDI file and play it with a falling-note waterfall"),
             (self.tutorial_button, "Tutorial", "Start the guided tutorial"),
             (self.donate_button, "Donate", "Support Justagwas with an optional donation in your browser"),
         ):
             describe_footer_button(button, name, description)
+
         footer_buttons = (
             self.theme_toggle_button, self.pin_toggle_button, self.settings_toggle_button,
-            self.controls_toggle_button, self.stats_toggle_button,
-            self.website_button, self.midi_file_button, self.tutorial_button, self.donate_button,
+            self.controls_toggle_button, self.stats_toggle_button, self.midi_open_button,
+            self.midi_play_button, self.midi_stop_button, self.tutorial_button,
+            self.website_button, self.donate_button,
         )
         for previous, following in zip(footer_buttons, footer_buttons[1:]):
             QWidget.setTabOrder(previous, following)
@@ -966,13 +1057,13 @@ class MainWindow(QMainWindow):
         row.addWidget(self.settings_toggle_button, 0, Qt.AlignLeft)
         row.addWidget(self.controls_toggle_button, 0, Qt.AlignLeft)
         row.addWidget(self.stats_toggle_button, 0, Qt.AlignLeft)
-        row.addStretch(1)
+        row.addWidget(self.midi_controls_widget, 1, Qt.AlignCenter)
         row.addWidget(self.website_button, 0, Qt.AlignRight)
-        row.addWidget(self.midi_file_button, 0, Qt.AlignRight)
         row.addWidget(self.tutorial_button, 0, Qt.AlignRight)
         row.addWidget(self.donate_button, 0, Qt.AlignRight)
 
         outer.addWidget(self.footer_bar, 0)
+        self.midi_controls_widget.setVisible(self._effects_layout_active)
 
     def _build_theme_icon(self, mode: str) -> QIcon:
         if not hasattr(self, "theme_toggle_button"):
@@ -1439,7 +1530,8 @@ class MainWindow(QMainWindow):
                 color: {accent_foreground};
                 background: {self.theme.accent};
             }}
-            #instrumentCombo, #bankCombo, #familyCombo, #presetCombo, #animCombo, #midiInputCombo {{
+            #instrumentCombo, #bankCombo, #familyCombo, #presetCombo, #animCombo, #midiInputCombo,
+            #midiSpeedCombo, #midiModeCombo, #midiMatchCombo {{
                 background: {self.theme.app_bg};
                 color: {self.theme.text_primary};
                 border: 1px solid {self.theme.border};
@@ -1454,7 +1546,8 @@ class MainWindow(QMainWindow):
             #familyCombo::drop-down,
             #presetCombo::drop-down,
             #animCombo::drop-down,
-            #midiInputCombo::drop-down {{
+            #midiInputCombo::drop-down,
+            #midiSpeedCombo::drop-down, #midiModeCombo::drop-down, #midiMatchCombo::drop-down {{
                 subcontrol-origin: padding;
                 subcontrol-position: top right;
                 width: {self._sp(30)}px;
@@ -1963,6 +2056,7 @@ class MainWindow(QMainWindow):
         self._sync_tutorial_overlay()
         self._sync_keybind_overlay()
         self._position_effects_overlays()
+        self.midi_waterfall_overlay.update_bounds()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -2342,6 +2436,7 @@ class MainWindow(QMainWindow):
         self.theme = theme
         self.stats_bar.set_theme(theme)
         self.piano_widget.set_theme(theme)
+        self.midi_waterfall_overlay.set_theme(theme)
         self._apply_style()
 
     def set_mode(self, mode: PianoMode) -> None:
@@ -2603,7 +2698,77 @@ class MainWindow(QMainWindow):
         self.piano_style_buttons[target].setChecked(True)
         for button in self.piano_style_buttons.values():
             button.blockSignals(False)
-        self._set_effects_layout_active(target == "effects")
+        effects_active = target == "effects"
+        self._set_effects_layout_active(effects_active)
+        self.midi_controls_widget.setVisible(effects_active)
+        self.midi_waterfall_overlay.update_bounds()
+        self.midi_waterfall_overlay.setVisible(effects_active and self.midi_waterfall_overlay.has_data)
+        if effects_active and self.midi_waterfall_overlay.has_data:
+            self.midi_waterfall_overlay.raise_()
+
+    @staticmethod
+    def _format_midi_time(seconds: float) -> str:
+        total = max(0, int(seconds))
+        minutes, secs = divmod(total, 60)
+        hours, minutes = divmod(minutes, 60)
+        return f"{hours:d}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
+
+    def set_midi_file_loaded(self, name: str, duration: float) -> None:
+        clean_name = str(name or "").strip()
+        self.midi_file_label.setText(clean_name or "No MIDI loaded")
+        self.midi_file_label.setToolTip(clean_name or "Open a MIDI file to begin.")
+        ready = bool(clean_name)
+        self.midi_play_button.setEnabled(ready)
+        self.midi_stop_button.setEnabled(ready)
+        self.midi_status_label.setText("Ready" if ready else "No file")
+        self.midi_play_button.setText("Play")
+        self.midi_time_label.setText(
+            f"00:00 / {self._format_midi_time(duration)}" if ready else "00:00 / 00:00"
+        )
+        self.midi_waterfall_overlay.setVisible(ready and self._effects_layout_active)
+        if ready and self._effects_layout_active:
+            self.midi_waterfall_overlay.raise_()
+
+    def set_midi_player_position(self, seconds: float, duration: float) -> None:
+        self.midi_time_label.setText(
+            f"{self._format_midi_time(seconds)} / {self._format_midi_time(duration)}"
+        )
+        self.midi_waterfall_overlay.set_position(seconds)
+
+    def set_midi_player_state(self, state: str) -> None:
+        target = str(state or "ready").strip().lower()
+        if target == "playing":
+            self.midi_status_label.setText("Playing")
+            self.midi_play_button.setText("Pause")
+            self.midi_play_button.setEnabled(True)
+        elif target == "waiting":
+            self.midi_status_label.setText("Waiting")
+            self.midi_play_button.setText("Waiting")
+            self.midi_play_button.setEnabled(False)
+        elif target == "paused":
+            self.midi_status_label.setText("Paused")
+            self.midi_play_button.setText("Play")
+            self.midi_play_button.setEnabled(True)
+        elif target == "finished":
+            self.midi_status_label.setText("Finished")
+            self.midi_play_button.setText("Play")
+            self.midi_play_button.setEnabled(True)
+        else:
+            self.midi_status_label.setText("Ready" if self.midi_file_label.text() != "No MIDI loaded" else "No file")
+            self.midi_play_button.setText("Play")
+            self.midi_play_button.setEnabled(self.midi_file_label.text() != "No MIDI loaded")
+
+    def set_midi_playback_options(self, mode: str, match_mode: str) -> None:
+        self.midi_mode_combo.blockSignals(True)
+        self.midi_match_combo.blockSignals(True)
+        for combo, value in ((self.midi_mode_combo, mode), (self.midi_match_combo, match_mode)):
+            for index in range(combo.count()):
+                if str(combo.itemData(index)) == str(value):
+                    combo.setCurrentIndex(index)
+                    break
+        self.midi_mode_combo.blockSignals(False)
+        self.midi_match_combo.blockSignals(False)
+        self.midi_match_combo.setVisible(str(mode) == "practice")
 
     def set_animation_speed(self, speed: str) -> None:
         target = speed if speed in ANIMATION_SPEED_LABELS else "instant"

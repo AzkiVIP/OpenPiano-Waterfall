@@ -7,14 +7,16 @@
 
 ## Added MIDI waterfall player
 
-Open **MIDI Player** in the application's footer and select a `.mid` or `.midi` file.
+Switch to **Effects**, choose **Open MIDI** in the centered bottom toolbar, and select a `.mid` or `.midi` file.
 
 - Falling-note waterfall synchronized to MIDI time.
 - Piano keyboard strip highlights the notes being played.
-- Play, pause, stop, and seek.
-- Playback speed: 0.5×, 0.75×, 1×, 1.25×, 1.5×, and 2×.
-- Notes are rendered using the currently selected OpenPiano SoundFont and audio engine.
-- No physical MIDI controller is required. The regular laptop keyboard continues to work in the main piano window.
+- Play/pause, stop, and playback speed from 0.5× to 2×.
+- **Auto** plays the MIDI while the waterfall continues, even when you miss notes.
+- **Practice** pauses each note or chord at the keyboard line until you play it. Choose **Any key** or **Exact notes**.
+- Exact-note practice checks pitches, not how long you hold a key.
+- MIDI files control pitch, timing, duration, and velocity only. Sound comes from the currently selected OpenPiano instrument and its active audio engine; MIDI program changes are ignored.
+- No physical MIDI controller is required. Your normal keyboard, mouse piano, and custom key bindings work as practice input.
 
 ### MIDI compatibility
 
@@ -39,22 +41,17 @@ py OpenPiano.py
 
 ## Build the Windows executable
 
-The repository includes a PyInstaller recipe and an Inno Setup installer script. The Windows GitHub Actions workflow fetches the official FreePats YDP Grand Piano SF2 when no SoundFont is supplied, verifies the archive SHA-256, preserves its CC BY 3.0 notices, and checks that the bundled FluidSynth engine can load and play it before packaging. The archive is about 36 MiB and the unpacked five-velocity-layer SF2 is about 113 MiB. See OpenPiano/soundfonts/README.md and OpenPiano/soundfonts/ATTRIBUTION.md.
+The Windows GitHub Actions workflow builds a single portable executable. If no SoundFont is supplied, it downloads the FreePats YDP Grand Piano SF2 as a clearly named fallback instrument, verifies the archive SHA-256, preserves its CC BY 3.0 notices, and checks that FluidSynth can load and play it. The archive is about 36 MiB and the unpacked SF2 is about 113 MiB. It is not renamed to pretend it is OpenPiano's original Default bank. See OpenPiano/soundfonts/README.md and OpenPiano/soundfonts/ATTRIBUTION.md.
 
-You can also put your own compatible SF2 or SF3 files in OpenPiano/soundfonts/ when their licenses allow redistribution. When the folder already contains a SoundFont, the workflow uses your supplied asset instead of downloading the default.
+You can also put your own compatible SF2 or SF3 files in OpenPiano/soundfonts/ when their licenses allow redistribution. When the folder already contains a SoundFont, the workflow uses your supplied asset instead of downloading the YDP fallback.
 
-After the assets are added, the workflow creates:
-
-- `OpenPiano-Waterfall.exe` — portable Windows build.
-- `OpenPianoWaterfallSetup.exe` — Inno Setup installer.
+After the assets are added, the workflow creates `OpenPiano-Waterfall.exe` — the portable Windows build. GitHub Actions wraps uploaded artifacts in a ZIP, but the ZIP contains only this executable.
 
 You can also run the workflow manually from **Actions → Windows build and tests → Run workflow**.
 
 ## Updates
 
-The app checks this repository's [latest.json](latest.json) manifest and [GitHub Releases](https://github.com/AzkiVIP/OpenPiano-Waterfall/releases). Release builds publish the installer URL, SHA-256 hash, and file size to the manifest so setup-managed installations can validate update downloads before installation.
-
-Standalone/portable builds can check for updates and open the release page, but in-app installer handoff is intended for setup-managed installations.
+The app checks this repository's [latest.json](latest.json) manifest and [GitHub Releases](https://github.com/AzkiVIP/OpenPiano-Waterfall/releases). Portable updates are manual: the app opens the release page, where you download the new EXE and replace the previous one after closing it. In-app installer handoff is disabled for portable-only releases.
 
 ## Project and attribution
 

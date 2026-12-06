@@ -206,7 +206,8 @@ QProgressBar::chunk {{ background: {palette['success']}; border-radius: {round(5
         self.available_notes.setText(details.strip())
         self.available_notes.setVisible(bool(details.strip()))
         self.manual_button.show()
-        self.primary_button.setText("Update now")
+        self.primary_button.setText("Update now" if supported else "Open release page")
+        self.manual_button.setText("Download installer manually" if supported else "Download portable EXE")
         self.cancel_button.setText("Not now")
         self._supported = supported
         self._fit_content()

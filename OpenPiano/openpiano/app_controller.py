@@ -98,7 +98,7 @@ from openpiano.services.update_payloads import (
 )
 from openpiano.core.midi_file import load_midi_file
 from openpiano.ui.main_window import MainWindow
-from openpiano.ui.midi_waterfall_dialog import MidiWaterfallDialog
+from openpiano.ui.midi_playback import MidiPlaybackController
 
 
 AudioFactory = Callable[[], AudioEngineProtocol]
@@ -318,7 +318,7 @@ class PianoAppController(QObject):
             theme=effective_theme,
             icon_path=resolved_icon,
         )
-        self._midi_file_dialog: MidiWaterfallDialog | None = None
+        self._midi_player: MidiPlaybackController | None = None
 
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
@@ -402,6 +402,11 @@ class PianoAppController(QObject):
         self.window.recordingToggled.connect(self._on_recording_toggled)
         self.window.saveRecordingRequested.connect(self._on_save_recording_requested)
         self.window.midiFileRequested.connect(self._on_midi_file_requested)
+        self.window.midiPlayToggledRequested.connect(self._on_midi_play_toggled)
+        self.window.midiStopRequested.connect(self._on_midi_stop_requested)
+        self.window.midiSpeedChanged.connect(self._on_midi_speed_changed)
+        self.window.midiPlaybackModeChanged.connect(self._on_midi_playback_mode_changed)
+        self.window.midiMatchModeChanged.connect(self._on_midi_match_mode_changed)
         self.window.allNotesOffRequested.connect(self._on_all_notes_off_requested)
         self.window.tutorialRequested.connect(self._on_tutorial_requested)
         self.window.tutorialNextRequested.connect(self._advance_tutorial)
@@ -803,6 +808,7 @@ class PianoAppController(QObject):
         source = f'midi:{event.generation}:{event.channel}:{event.note}'
         if event.kind == 'note_on':
             if not self._audio_handoff:
+                self._notify_midi_practice_input({int(event.note)})
                 self._activate_external_source(event.note, source, event.value, timestamp=event.timestamp)
         elif event.kind == 'note_off':
             self._release_source(source, timestamp=event.timestamp)
@@ -834,6 +840,7 @@ class PianoAppController(QObject):
                          timestamp: float | None = None) -> None:
         if self._tutorial_active or (epoch is not None and epoch != self._midi_input_epoch):
             return
+        self._notify_midi_practice_input({int(note)})
         source = f"midi:{int(note)}"
         self._activate_external_source(int(note), source, int(velocity), timestamp=timestamp)
 
@@ -1514,7 +1521,7 @@ class PianoAppController(QObject):
         self._restore_midi_input_device(persist=True, show_warning=True)
 
     def _on_midi_file_requested(self) -> None:
-        """Open a Standard MIDI file in the synchronized waterfall player."""
+        """Load a Standard MIDI file into the Effects waterfall and player."""
         if self._is_shutdown:
             return
         path_text, _selected_filter = QFileDialog.getOpenFileName(
@@ -1538,52 +1545,125 @@ class PianoAppController(QObject):
             )
             return
 
-        previous = self._midi_file_dialog
+        previous = self._midi_player
+        self._midi_player = None
         if previous is not None:
-            try:
-                previous.stop()
-                previous.close()
-                previous.deleteLater()
-            except Exception:
-                pass
+            self._safe_call(previous.stop)
+            self._safe_call(previous.deleteLater)
+
         try:
-            dialog = MidiWaterfallDialog(data, self.window.theme, self.window)
-            dialog.noteOn.connect(
-                lambda event_id, note, velocity, player=dialog:
-                    self._on_midi_file_note_on(player, event_id, note, velocity)
+            player = MidiPlaybackController(data, self)
+            player.noteOn.connect(
+                lambda event_id, note, velocity, active_player=player:
+                    self._on_midi_file_note_on(active_player, event_id, note, velocity)
             )
-            dialog.noteOff.connect(
-                lambda event_id, player=dialog:
-                    self._on_midi_file_note_off(player, event_id)
+            player.noteOff.connect(
+                lambda event_id, active_player=player:
+                    self._on_midi_file_note_off(active_player, event_id)
             )
-            dialog.destroyed.connect(
-                lambda _obj=None, player=dialog: self._on_midi_file_dialog_destroyed(player)
+            player.positionChanged.connect(
+                lambda seconds, active_player=player:
+                    self._on_midi_player_position_changed(active_player, seconds)
             )
-            self._midi_file_dialog = dialog
-            dialog.show()
-            dialog.raise_()
-            dialog.activateWindow()
+            player.stateChanged.connect(
+                lambda state, active_player=player:
+                    self._on_midi_player_state_changed(active_player, state)
+            )
+            player.activeNotesChanged.connect(self.window.midi_waterfall_overlay.set_active_event_ids)
+            player.waitingNotesChanged.connect(self.window.midi_waterfall_overlay.set_waiting_state)
+
+            self._midi_player = player
+            self.window.midi_waterfall_overlay.set_data(data)
+            self.window.set_midi_file_loaded(data.path.name, data.duration)
+            self.window.set_midi_playback_options(
+                str(self.window.midi_mode_combo.currentData() or "auto"),
+                str(self.window.midi_match_combo.currentData() or "exact"),
+            )
+            player.set_speed(float(self.window.midi_speed_combo.currentData() or 1.0))
+            player.set_mode(str(self.window.midi_mode_combo.currentData() or "auto"))
+            player.set_match_mode(str(self.window.midi_match_combo.currentData() or "exact"))
+            self.window.set_midi_player_position(0.0, data.duration)
+            self.window.set_midi_player_state("ready")
         except Exception as exc:
-            self._midi_file_dialog = None
+            self._midi_player = None
+            self.window.midi_waterfall_overlay.clear()
+            self.window.set_midi_file_loaded("", 0.0)
             self.window.show_warning(
                 "MIDI Player Error",
-                f"The MIDI file was parsed, but the player window could not be opened.\n\n{exc}",
+                f"The MIDI file was parsed, but the Effects player could not be initialized.\n\n{exc}",
             )
 
+    def _on_midi_play_toggled(self) -> None:
+        player = self._midi_player
+        if player is not None:
+            player.toggle_playback()
+
+    def _on_midi_stop_requested(self) -> None:
+        player = self._midi_player
+        if player is not None:
+            player.stop()
+
+    def _on_midi_speed_changed(self, speed: float) -> None:
+        player = self._midi_player
+        if player is not None:
+            player.set_speed(float(speed))
+
+    def _on_midi_playback_mode_changed(self, mode: str) -> None:
+        player = self._midi_player
+        match_mode = str(self.window.midi_match_combo.currentData() or "exact")
+        if player is not None:
+            player.set_mode(str(mode))
+            self.window.set_midi_player_position(player.position, player.duration)
+            self.window.set_midi_player_state("ready")
+        self.window.set_midi_playback_options(str(mode), match_mode)
+
+    def _on_midi_match_mode_changed(self, mode: str) -> None:
+        player = self._midi_player
+        if player is not None:
+            player.set_match_mode(str(mode))
+
+    def _on_midi_player_position_changed(
+        self,
+        player: MidiPlaybackController,
+        seconds: float,
+    ) -> None:
+        if player is not self._midi_player:
+            return
+        self.window.set_midi_player_position(float(seconds), player.duration)
+
+    def _on_midi_player_state_changed(
+        self,
+        player: MidiPlaybackController,
+        state: str,
+    ) -> None:
+        if player is not self._midi_player:
+            return
+        self.window.set_midi_player_state(str(state))
+
+    def _notify_midi_practice_input(self, notes: object) -> None:
+        player = self._midi_player
+        if player is None or player.mode != "practice":
+            return
+        normalized = {int(note) for note in notes if isinstance(note, int)}
+        if normalized:
+            player.register_inputs(normalized)
+
     @staticmethod
-    def _midi_file_source(dialog: MidiWaterfallDialog, event_id: int) -> str:
-        return f"file-midi:{id(dialog)}:{int(event_id)}"
+    def _midi_file_source(player: MidiPlaybackController, event_id: int) -> str:
+        return f"file-midi:{id(player)}:{int(event_id)}"
 
     def _on_midi_file_note_on(
         self,
-        dialog: MidiWaterfallDialog,
+        player: MidiPlaybackController,
         event_id: int,
         note: int,
         velocity: int,
     ) -> None:
         if self._is_shutdown or self._audio_handoff:
             return
-        source = self._midi_file_source(dialog, event_id)
+        source = self._midi_file_source(player, event_id)
+        # The MIDI supplies note events, timing and velocity only. Audio is
+        # rendered by the currently selected OpenPiano instrument and engine.
         self._activate_external_source(
             int(note),
             source,
@@ -1591,13 +1671,9 @@ class PianoAppController(QObject):
             timestamp=time.monotonic(),
         )
 
-    def _on_midi_file_note_off(self, dialog: MidiWaterfallDialog, event_id: int) -> None:
-        source = self._midi_file_source(dialog, event_id)
+    def _on_midi_file_note_off(self, player: MidiPlaybackController, event_id: int) -> None:
+        source = self._midi_file_source(player, event_id)
         self._release_source(source, timestamp=time.monotonic())
-
-    def _on_midi_file_dialog_destroyed(self, dialog: MidiWaterfallDialog) -> None:
-        if self._midi_file_dialog is dialog:
-            self._midi_file_dialog = None
 
     def _on_recording_toggled(self, active: bool) -> None:
         if active and self._audio_handoff:
@@ -1968,6 +2044,7 @@ class PianoAppController(QObject):
     def _activate_mouse_source(self, base_note: int) -> None:
         if self._audio_handoff:
             return
+        self._notify_midi_practice_input({int(base_note)})
         source = "mouse"
         previous = self._source_to_sounding_note.pop(source, None)
         if previous is not None:
@@ -2446,6 +2523,7 @@ class PianoAppController(QObject):
         source_keys: list[str] = []
         normalized_keycodes = self._normalize_keycodes(keycodes)
         self._register_binding_keycodes(binding, normalized_keycodes)
+        self._notify_midi_practice_input(set(base_notes))
         for base_note in base_notes:
             sounding_note = self._apply_transpose(base_note)
             source_key = f"{source}:{base_note}"
@@ -2665,12 +2743,12 @@ class PianoAppController(QObject):
                         timestamp: float | None = None, midi_cutoff: int | None = None) -> None:
         # Stop the file player first so its scheduled notes cannot resume after a panic,
         # instrument switch, mode change, or audio-engine handoff.
-        midi_dialog = getattr(self, "_midi_file_dialog", None)
-        if midi_dialog is not None:
+        midi_player = getattr(self, "_midi_player", None)
+        if midi_player is not None:
             try:
-                midi_dialog.stop()
+                midi_player.stop()
             except RuntimeError:
-                self._midi_file_dialog = None
+                self._midi_player = None
         self._midi_input_epoch += 1
         snapshot = getattr(self._midi_manager, 'input_snapshot', None)
         if midi_cutoff is None and callable(snapshot):
@@ -3187,11 +3265,11 @@ class PianoAppController(QObject):
         if self._is_shutdown:
             return
         self._is_shutdown = True
-        midi_dialog = self._midi_file_dialog
-        self._midi_file_dialog = None
-        if midi_dialog is not None:
-            self._safe_call(midi_dialog.stop)
-            self._safe_call(midi_dialog.close)
+        midi_player = self._midi_player
+        self._midi_player = None
+        if midi_player is not None:
+            self._safe_call(midi_player.stop)
+            self._safe_call(midi_player.deleteLater)
         self._keyboard_layout_monitor.close()
         self._update_stop_event.set()
         self._recording_save_stop_event.set()

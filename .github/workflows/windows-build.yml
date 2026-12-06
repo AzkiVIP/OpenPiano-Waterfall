@@ -40,7 +40,7 @@ jobs:
         run: python -m compileall -q OpenPiano/openpiano
 
   windows-build:
-    name: Build Windows EXE and installer
+    name: Build portable Windows EXE
     runs-on: windows-latest
     needs: tests
     outputs:
@@ -102,7 +102,7 @@ jobs:
               throw "The YDP archive did not contain the expected SF2 file and license notice."
             }
 
-            $destination = Join-Path $folder "DEFAULT.sf2"
+            $destination = Join-Path $folder "YDP-GrandPiano.sf2"
             Copy-Item $font.FullName $destination -Force
             Copy-Item $license.FullName (Join-Path $folder "YDP-GrandPiano-20160804.txt") -Force
 
@@ -172,104 +172,12 @@ jobs:
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist/OpenPiano-Waterfall.exe release/OpenPiano-Waterfall.exe
 
-      - name: Install Inno Setup
-        if: steps.soundfonts.outputs.available == 'true'
-        run: choco install innosetup --yes --no-progress
-
-      - name: Build installer
-        if: steps.soundfonts.outputs.available == 'true'
-        working-directory: OpenPiano
-        shell: pwsh
-        run: |
-          $candidateRoots = [System.Collections.Generic.List[string]]::new()
-          foreach ($root in @(
-            $env:ProgramFiles,
-            [System.Environment]::GetFolderPath("ProgramFilesX86"),
-            (Join-Path $env:ProgramData "chocolatey/lib/innosetup"),
-            (Join-Path $env:ProgramData "chocolatey/lib/innosetup/tools")
-          )) {
-            if (-not [string]::IsNullOrWhiteSpace($root) -and
-                (Test-Path -LiteralPath $root) -and
-                -not $candidateRoots.Contains($root)) {
-              $candidateRoots.Add($root)
-            }
-          }
-
-          # Chocolatey and the Inno Setup installer can use different install
-          # roots on hosted Windows images. Prefer PATH, then common roots,
-          # then the registered installation directory.
-          $isccPath = $null
-          $command = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
-          if ($null -ne $command) {
-            $isccPath = $command.Source
-          }
-
-          if (-not $isccPath) {
-            foreach ($key in @(
-              "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1",
-              "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1",
-              "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
-            )) {
-              try {
-                $registered = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
-                $location = [string]$registered.InstallLocation
-                if (-not [string]::IsNullOrWhiteSpace($location) -and
-                    (Test-Path -LiteralPath $location) -and
-                    -not $candidateRoots.Contains($location)) {
-                  $candidateRoots.Add($location)
-                }
-              }
-              catch {
-                # The uninstall entry may not exist in every registry view.
-              }
-            }
-
-            foreach ($root in $candidateRoots) {
-              $direct = Join-Path $root "ISCC.exe"
-              if (Test-Path -LiteralPath $direct -PathType Leaf) {
-                $isccPath = $direct
-                break
-              }
-
-              $found = Get-ChildItem -LiteralPath $root -Filter "ISCC.exe" -File -Recurse -ErrorAction SilentlyContinue |
-                Select-Object -First 1
-              if ($null -ne $found) {
-                $isccPath = $found.FullName
-                break
-              }
-            }
-          }
-
-          if (-not $isccPath) {
-            throw "Inno Setup compiler ISCC.exe was not found. Checked: $($candidateRoots -join '; ')"
-          }
-
-          Write-Host "Using Inno Setup compiler: $isccPath"
-          $config = Get-Content "openpiano/core/config.py" -Raw
-          $versionMatch = [regex]::Match($config, 'APP_VERSION\s*=\s*"([^"]+)"')
-          if (-not $versionMatch.Success) {
-            throw "APP_VERSION was not found in openpiano/core/config.py."
-          }
-          $appVersion = $versionMatch.Groups[1].Value
-          & $isccPath "/DAppVersion=$appVersion" "installer.iss"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Inno Setup failed with exit code $LASTEXITCODE"
-          }
-
-          $installer = Join-Path (Get-Location) "release/OpenPianoWaterfallSetup.exe"
-          if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
-            throw "Inno Setup exited successfully but did not create $installer"
-          }
-          Write-Host "Installer created: $installer ($((Get-Item $installer).Length) bytes)"
-
-      - name: Upload Windows build artifacts
+      - name: Upload portable Windows executable
         if: steps.soundfonts.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPiano-Waterfall-Windows
-          path: |
-            OpenPiano/release/OpenPiano-Waterfall.exe
-            OpenPiano/release/OpenPianoWaterfallSetup.exe
+          name: OpenPiano-Waterfall-Portable
+          path: OpenPiano/release/OpenPiano-Waterfall.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -279,9 +187,7 @@ jobs:
         with:
           name: OpenPiano Waterfall ${{ github.ref_name }}
           generate_release_notes: true
-          files: |
-            OpenPiano/release/OpenPiano-Waterfall.exe
-            OpenPiano/release/OpenPianoWaterfallSetup.exe
+          files: OpenPiano/release/OpenPiano-Waterfall.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -299,20 +205,18 @@ jobs:
             throw "Tag version v$version does not match APP_VERSION in config.py."
           }
 
-          $installer = Get-Item "OpenPiano/release/OpenPianoWaterfallSetup.exe"
-          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $portable = Get-Item "OpenPiano/release/OpenPiano-Waterfall.exe"
           $releasePage = "https://github.com/$($env:REPOSITORY)/releases/tag/$($env:RELEASE_TAG)"
-          $installerUrl = "https://github.com/$($env:REPOSITORY)/releases/latest/download/OpenPianoWaterfallSetup.exe"
           $manifest = [ordered]@{
             version = $version
             released = [DateTime]::UtcNow.ToString("yyyy-MM-dd")
             url = $releasePage
-            "url-update" = $installerUrl
-            "setup-sha256" = $hash
-            "setup-size" = [int64]$installer.Length
+            "url-update" = ""
+            "setup-sha256" = ""
+            "setup-size" = 0
             channel = "stable"
-            minimum_supported_version = "1.0.0"
-            notes = @("See the GitHub release page for the v$version release notes.")
+            minimum_supported_version = $version
+            notes = @("Portable Windows build: download OpenPiano-Waterfall.exe from the release page and replace the previous executable manually.")
           }
           $json = $manifest | ConvertTo-Json -Depth 5
 

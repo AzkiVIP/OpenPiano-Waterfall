@@ -1,6 +1,6 @@
-# Default SoundFont attribution
+# YDP Grand Piano SoundFont attribution
 
-The packaged DEFAULT.sf2 is the **YDP Grand Piano**, version 2016-08-04, produced for the FreePats project.
+The packaged fallback SoundFont is the **YDP Grand Piano**, version 2016-08-04, produced for the FreePats project. It is copied unchanged as `YDP-GrandPiano.sf2`; it is not labelled or renamed as OpenPiano's original Default bank.
 
 - SoundFont author and sample modifications: **Roberto Gordo Saez** (FreePats; roberto@zenvoid.org).
 - Original instrument: Yamaha Disklavier Pro Grand Piano, built from Zenph Studios multisamples prepared for the OLPC sound sample library.
@@ -11,4 +11,4 @@ The packaged DEFAULT.sf2 is the **YDP Grand Piano**, version 2016-08-04, produce
 
 The published SF2 contains 121 samples and five velocity layers. The source archive is about 36 MiB; the unpacked SF2 is about 113 MiB.
 
-This repository uses the SF2 from the official FreePats archive unchanged and renames it to DEFAULT.sf2 for the app's built-in instrument lookup. The workflow verifies the source archive's SHA-256 before extraction and includes the original FreePats license notice in the packaged application.
+The workflow verifies the source archive's SHA-256 before extraction and includes the original FreePats license notice in the packaged application.
