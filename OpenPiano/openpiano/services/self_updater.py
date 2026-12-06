@@ -492,6 +492,7 @@ $data = [Environment]::GetEnvironmentVariable('OPENPIANO_PORTABLE_UPDATE', 'Proc
 $source = [string]$data.source
 $target = [string]$data.target
 $staging = [string]$data.staging
+Set-Location -LiteralPath (Split-Path -Parent $target)
 $expectedHash = ([string]$data.sha256).ToLowerInvariant()
 $expectedSize = [int64]$data.size
 $backup = $target + '.previous-' + [guid]::NewGuid().ToString('N')

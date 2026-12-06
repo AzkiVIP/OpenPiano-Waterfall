@@ -110,7 +110,7 @@ class PortableUpdaterTests(unittest.TestCase):
             prepared = self.updater.prepare_update(check)
             try:
                 self.assertTrue(prepared.portable_executable)
-                self.assertEqual(prepared.target_executable, self.target)
+                self.assertEqual(prepared.target_executable.resolve(), self.target.resolve())
                 self.assertEqual(prepared.setup_path.read_bytes(), payload)
                 self.assertEqual(prepared.setup_path.parent.parent, self.install)
             finally:
@@ -142,9 +142,10 @@ class PortableUpdaterTests(unittest.TestCase):
         encoded_script = command[-1]
         script = base64.b64decode(encoded_script).decode("utf-16le")
         self.assertIn("Wait-Process", script)
+        self.assertIn("Set-Location -LiteralPath", script)
         self.assertIn("Get-FileHash", script)
         self.assertIn("Move-Item -LiteralPath $target -Destination $backup", script)
-        self.assertEqual(popen.call_args.kwargs["cwd"], str(staging))
+        self.assertEqual(Path(popen.call_args.kwargs["cwd"]).resolve(), staging.resolve())
         self.assertIs(popen.call_args.kwargs["stdin"], updater_module.subprocess.DEVNULL)
 
 
