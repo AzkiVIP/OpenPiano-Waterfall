@@ -6,13 +6,13 @@ from typing import Literal, cast
 from openpiano.core.normalize import clamp_float, quantize_step
 
 APP_NAME = "OpenPiano"
-APP_VERSION = "2.0.2"
-INNO_SETUP_APP_ID = "OpenPianoJustagwas"
-OFFICIAL_WEBSITE_URL = "https://www.justagwas.com/projects/openpiano"
+APP_VERSION = "2.1.0"
+INNO_SETUP_APP_ID = "{6F3D8F7B-8D67-4E52-9A6C-C5F327EA2D91}"
+OFFICIAL_WEBSITE_URL = "https://github.com/AzkiVIP/OpenPiano-Waterfall"
 DONATE_PAGE_URL = "https://www.justagwas.com/donate"
 
-UPDATE_CHECK_MANIFEST_URL = "https://www.justagwas.com/projects/openpiano/latest.json"
-UPDATE_CHECK_SETUP_URL = "https://downloads.justagwas.com/openpiano/OpenPianoSetup.exe"
+UPDATE_CHECK_MANIFEST_URL = "https://raw.githubusercontent.com/AzkiVIP/OpenPiano-Waterfall/main/latest.json"
+UPDATE_CHECK_SETUP_URL = "https://github.com/AzkiVIP/OpenPiano-Waterfall/releases/latest/download/OpenPianoWaterfallSetup.exe"
 
 DEFAULT_THEME_MODE: Literal["dark", "light"] = "dark"
 PianoStyle = Literal["premium", "classic", "effects"]
