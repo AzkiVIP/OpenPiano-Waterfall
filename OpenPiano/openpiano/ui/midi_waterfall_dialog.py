@@ -253,7 +253,7 @@ class MidiWaterfallDialog(QDialog):
 
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self._timer.setInterval(8)
+        self._timer.setInterval(16)
         self._timer.timeout.connect(self._tick)
 
     @staticmethod
