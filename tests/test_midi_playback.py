@@ -9,11 +9,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "OpenPiano"))
 
 try:
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     from openpiano.core.midi_file import MidiFileData, MidiNote
     from openpiano.ui.midi_playback import MidiPlaybackController
     PYSIDE_AVAILABLE = True
 except ImportError:
+    QTest = None
     QApplication = None
     MidiFileData = None
     MidiNote = None
@@ -46,6 +48,8 @@ class MidiPlaybackControllerTests(unittest.TestCase):
         player.play()
         self.assertTrue(player.is_playing)
         self.assertFalse(player.is_waiting)
+        self.assertEqual({item[1] for item in played}, {60})
+        QTest.qWait(40)
         self.assertEqual({item[1] for item in played}, {60, 64})
         player.stop()
 
