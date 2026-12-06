@@ -39,7 +39,7 @@ py OpenPiano.py
 
 ## Build the Windows executable
 
-The repository includes a PyInstaller recipe and an Inno Setup installer script. The Windows GitHub Actions workflow fetches a pinned, lightweight CC BY 3.0 acoustic-grand SF3 when no SoundFont is supplied, verifies its integrity, and checks that the bundled FluidSynth engine can load and play it before packaging. See OpenPiano/soundfonts/README.md and OpenPiano/soundfonts/ATTRIBUTION.md.
+The repository includes a PyInstaller recipe and an Inno Setup installer script. The Windows GitHub Actions workflow fetches the official FreePats YDP Grand Piano SF2 when no SoundFont is supplied, verifies the archive SHA-256, preserves its CC BY 3.0 notices, and checks that the bundled FluidSynth engine can load and play it before packaging. The archive is about 36 MiB and the unpacked five-velocity-layer SF2 is about 113 MiB. See OpenPiano/soundfonts/README.md and OpenPiano/soundfonts/ATTRIBUTION.md.
 
 You can also put your own compatible SF2 or SF3 files in OpenPiano/soundfonts/ when their licenses allow redistribution. When the folder already contains a SoundFont, the workflow uses your supplied asset instead of downloading the default.
 

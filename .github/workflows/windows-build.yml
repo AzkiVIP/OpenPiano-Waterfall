@@ -79,19 +79,51 @@ jobs:
           })
 
           if ($assets.Count -eq 0) {
-            $destination = Join-Path $folder "DEFAULT.sf3"
-            $url = "https://raw.githubusercontent.com/ThomasKiljanczykDev/OpenPiano/7034e59b6c6720401faa7a237b062e4ec76c5666/android/core/audio/src/main/assets/piano.sf3"
-            Invoke-WebRequest -Uri $url -OutFile $destination
+            $archive = Join-Path $env:RUNNER_TEMP "YDP-GrandPiano-SF2-20160804.tar.bz2"
+            $extractRoot = Join-Path $env:RUNNER_TEMP "YDP-GrandPiano-SF2-20160804"
+            $url = "https://freepats.zenvoid.org/Piano/YDP-GrandPiano/YDP-GrandPiano-SF2-20160804.tar.bz2"
+            Invoke-WebRequest -Uri $url -OutFile $archive
 
-            $size = (Get-Item $destination).Length
-            $gitBlob = (git hash-object -- $destination).Trim()
-            if ($LASTEXITCODE -ne 0 -or $size -ne 2474000 -or $gitBlob -ne "764205de087b1a7cf2f77fbe334d771534efaad4") {
-              Remove-Item -Force -ErrorAction SilentlyContinue $destination
-              throw "The pinned default SoundFont failed its size or Git blob integrity check."
+            $archiveHash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($archiveHash -ne "d243dc3e182a60df2a16e92828c1821cf3eb5748b45e2e2bdcfa9cf7af056026") {
+              Remove-Item -Force -ErrorAction SilentlyContinue $archive
+              throw "The YDP Grand Piano archive failed its SHA-256 integrity check."
             }
 
-            Write-Host "Fetched and verified the CC BY 3.0 default piano SoundFont ($size bytes)."
-            Add-Content $env:GITHUB_STEP_SUMMARY "Downloaded the pinned, attributed CC BY 3.0 default piano SoundFont ($size bytes)."
+            New-Item -ItemType Directory -Force $extractRoot | Out-Null
+            tar -xjf $archive -C $extractRoot
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not extract the verified YDP Grand Piano archive."
+            }
+
+            $font = Get-ChildItem -Path $extractRoot -Recurse -File -Filter "*.sf2" | Select-Object -First 1
+            $license = Get-ChildItem -Path $extractRoot -Recurse -File -Filter "YDP-GrandPiano-20160804.txt" | Select-Object -First 1
+            if ($null -eq $font -or $null -eq $license) {
+              throw "The YDP archive did not contain the expected SF2 file and license notice."
+            }
+
+            $destination = Join-Path $folder "DEFAULT.sf2"
+            Copy-Item $font.FullName $destination -Force
+            Copy-Item $license.FullName (Join-Path $folder "YDP-GrandPiano-20160804.txt") -Force
+
+            $stream = [System.IO.File]::OpenRead($destination)
+            try {
+              $header = New-Object byte[] 12
+              $bytesRead = $stream.Read($header, 0, 12)
+            }
+            finally {
+              $stream.Dispose()
+            }
+            $riff = [System.Text.Encoding]::ASCII.GetString($header, 0, 4)
+            $form = [System.Text.Encoding]::ASCII.GetString($header, 8, 4)
+            if ($bytesRead -ne 12 -or $riff -ne "RIFF" -or $form -ne "sfbk") {
+              Remove-Item -Force -ErrorAction SilentlyContinue $destination
+              throw "The extracted file is not a valid SF2 SoundFont container."
+            }
+
+            $size = (Get-Item $destination).Length
+            Write-Host "Fetched and verified YDP Grand Piano SF2 ($size bytes)."
+            Add-Content $env:GITHUB_STEP_SUMMARY "Downloaded the YDP Grand Piano SF2 under CC BY 3.0 ($size bytes unpacked)."
           }
           else {
             Write-Host "Using $($assets.Count) SoundFont asset(s) already present in OpenPiano/soundfonts/."

@@ -24,6 +24,10 @@ if not dll_files:
     )
 
 datas = [(str(path), "soundfonts") for path in soundfont_files]
+for notice_name in ("ATTRIBUTION.md", "YDP-GrandPiano-20160804.txt"):
+    notice_path = SOUNDFONTS_DIR / notice_name
+    if notice_path.is_file():
+        datas.append((str(notice_path), "soundfonts"))
 if ICON_PATH.is_file():
     datas.append((str(ICON_PATH), "."))
 

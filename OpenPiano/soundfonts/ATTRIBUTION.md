@@ -1,15 +1,14 @@
 # Default SoundFont attribution
 
-The packaged DEFAULT.sf3 is a derived SF3 distribution of **Salamander Grand Piano V3**.
+The packaged DEFAULT.sf2 is the **YDP Grand Piano**, version 2016-08-04, produced for the FreePats project.
 
-- Original recording and samples: **Alexander Holm**, Yamaha C5.
+- SoundFont author and sample modifications: **Roberto Gordo Saez** (FreePats; roberto@zenvoid.org).
+- Original instrument: Yamaha Disklavier Pro Grand Piano, built from Zenph Studios multisamples prepared for the OLPC sound sample library.
+- Original recordings: performed and recorded for OLPC by **Dr. Mikhail Krishtal and the Zenph Studios team**.
 - License: **Creative Commons Attribution 3.0 Unported (CC BY 3.0)**.
-- Original sample source: https://github.com/sfzinstruments/SalamanderGrandPiano
-- Original recording archive: https://archive.org/details/SalamanderGrandPianoV3
+- Official source and download: https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
 - License text: https://creativecommons.org/licenses/by/3.0/legalcode
-- Remapped/retuned SFZ distribution credits: **Markus Fiedler and kinwie**.
-- SF3 distribution used by this build: https://github.com/ThomasKiljanczykDev/OpenPiano/blob/7034e59b6c6720401faa7a237b062e4ec76c5666/android/core/audio/src/main/assets/LICENSE.txt
 
-The published SF3 provenance states that it uses 30 mono samples from velocity layer 13 of 16, maps them into one bank-0 Acoustic Grand preset, and applies pitch normalisation. It is a compact starting instrument, not the complete 16-layer library.
+The published SF2 contains 121 samples and five velocity layers. The source archive is about 36 MiB; the unpacked SF2 is about 113 MiB.
 
-This repository uses that published piano.sf3 file unchanged and renames it to DEFAULT.sf3. No further audio edits are made here. This attribution and the CC BY 3.0 license notice accompany the app and its distributions.
+This repository uses the SF2 from the official FreePats archive unchanged and renames it to DEFAULT.sf2 for the app's built-in instrument lookup. The workflow verifies the source archive's SHA-256 before extraction and includes the original FreePats license notice in the packaged application.

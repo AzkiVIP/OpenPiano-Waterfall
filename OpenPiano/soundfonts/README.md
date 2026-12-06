@@ -1,10 +1,10 @@
 # SoundFont assets for Windows builds
 
-The Windows workflow includes a small default acoustic-grand piano SoundFont. If this folder contains no SF2 or SF3 file, the workflow downloads a pinned copy of DEFAULT.sf3 from the source repository documented in ATTRIBUTION.md, then verifies both its byte size and Git blob ID before packaging.
+When this folder contains no SF2 or SF3 file, the Windows workflow downloads the official FreePats YDP Grand Piano archive, verifies its pinned SHA-256, and extracts DEFAULT.sf2. The source/archive and attribution are documented in ATTRIBUTION.md; the original YDP license notice is also copied into this folder and bundled with the app.
 
-This default is a lightweight derived SF3 based on Salamander Grand Piano V3. Its published provenance describes 30 mono samples from one of the original instrument's 16 velocity layers. It keeps package size small, but it is not the full multi-velocity Salamander library.
+The YDP Grand Piano is a Yamaha Disklavier Pro grand-piano SoundFont with 121 samples and five velocity layers. The download archive is about 36 MiB and the unpacked SF2 is about 113 MiB. It is larger than a minimal piano patch, but it provides a more expressive grand-piano baseline.
 
-You may place other SoundFonts here when their license permits redistribution. When at least one SF2 or SF3 file is already present, the workflow uses those files and does not download the fallback. The workflow also loads a SoundFont through the app's FluidSynth engine before building the Windows package.
+You may place other compatible SoundFonts here when their license permits redistribution. When at least one SF2 or SF3 file is already present, the workflow uses those files and does not download the default. The workflow also loads a SoundFont through the app's FluidSynth engine before building the Windows package.
 
 Do not add the optional 400 MB Steinway D-274 file unless you have permission to redistribute it.
 
